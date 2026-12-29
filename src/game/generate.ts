@@ -96,6 +96,15 @@ function cards(rng: Rng, recipe: Recipe, pieces: Piece[]): Pick<Picture, 'forbid
   return { forbidden, words: shuffle(rng, words) };
 }
 
+/** 꾸미는 말이 두 번 겹치지 않게 제목을 짓는다. */
+function titleOf(rng: Rng, { subject, noun }: Recipe, level: Level): string {
+  const words = subject.split(' ');
+  // "자전거 타는 달걀"처럼 이미 엉뚱한 이름은 그대로 쓴다.
+  if (words.length > 1 && level === 'hard') return subject;
+  const last = words[words.length - 1];
+  return `${pick(rng, MOODS)} ${last.includes(noun) ? last : words.length > 1 ? noun : subject}`;
+}
+
 /** recent는 오래된 것부터 적은 최근 그림들이다. */
 export function generatePicture(rng: Rng, level: Level, recent: readonly string[] = []): Picture {
   const recipes = RECIPES[level];
@@ -106,7 +115,7 @@ export function generatePicture(rng: Rng, level: Level, recent: readonly string[
   for (let attempt = 0; attempt < 2000; attempt++) {
     const recipe = pick(rng, pool);
     const pieces = arrange(rng, recipe, level);
-    if (pieces) return { key: recipe.subject, title: `${pick(rng, MOODS)} ${recipe.subject}`, pieces, ...cards(rng, recipe, pieces) };
+    if (pieces) return { key: recipe.subject, title: titleOf(rng, recipe, level), pieces, ...cards(rng, recipe, pieces) };
   }
   throw new Error('그림을 만들지 못했습니다');
 }

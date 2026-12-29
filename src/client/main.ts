@@ -13,7 +13,7 @@ import { Editor } from './editor';
 import { galleryImage, saveImage } from './gallery';
 import { connect, currentRoom, forgetCurrent, forgetLast, lastRoom, remember, rememberPicture, type Link } from './net';
 import type { Pad } from './pad';
-import { desk } from './desk';
+import { WIDE, desk } from './desk';
 import { paint, penDefs } from './pens';
 import { inkDefs, picture, ring, sketchPicture } from './render';
 import { Sketch } from './sketch';
@@ -74,6 +74,13 @@ sheet.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeSheet();
+  if (!sheet.hidden || !pad) return;
+  // 컴퓨터에서는 자판으로도 되돌리고 버린다.
+  const undo = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyZ';
+  const trash = e.key === 'Delete' || e.key === 'Backspace';
+  if (!undo && !trash) return;
+  e.preventDefault();
+  $<HTMLButtonElement>(undo ? '[data-tool=undo], [data-undo]' : '[data-tool=trash]')?.click();
 });
 
 /* ---------- 화면 고정 ---------- */
@@ -256,6 +263,7 @@ function showNotice(): void {
     html = '<span>다른 기기가 끊긴 자리로 들어오려고 해요.</span><button type="button" data-no>거절</button><button type="button" class="primary" data-yes>허락</button>';
   else if (gone.length) html = `<span>${gone.map((p) => nameOf(view!, p.seat)).join(', ')} 연결이 끊겼어요. 돌아오면 이어서 할 수 있어요.</span>${view.canSkip ? '<button type="button" data-skip>빼고 공개하기</button>' : ''}`;
   notice.hidden = !html;
+  document.body.classList.toggle('noticed', !!html);
   if (notice.dataset.html === html) return;
   notice.dataset.html = html;
   notice.innerHTML = html;
@@ -387,7 +395,7 @@ function mountDescriber(v: GameView): void {
   const role = v.solo ? '원본 보기' : '내가 설명할 차례';
   if (!v.opened) {
     app.innerHTML = `${bar(v, role)}
-      <main class="cover paper">${v.solo ? '<h2>잘 보고 기억해 주세요</h2><p>둘이 할 때는 이 그림을 말로만 설명해요.<br />소리 내어 설명해 봐도 좋아요.</p>' : '<h2>나만 보는 그림이에요</h2><p>상대에게 화면이 보이지 않게 들고 펼쳐 주세요.<br />손짓은 안 되고, 말로만 설명해요.</p>'}<button type="button" class="primary" data-open>그림 펼치기</button></main>`;
+      <main class="cover paper">${v.solo ? '<h2>잘 보고 기억해 주세요</h2><p>둘이 할 때는 이 그림을 말로만 설명해요.<br />소리 내어 설명해 봐도 좋아요.</p>' : '<h2>나만 보는 그림이에요</h2><p>상대에게 화면이 보이지 않게 ' + (matchMedia(WIDE).matches ? '돌려 놓고' : '들고') + ' 펼쳐 주세요.<br />손짓은 안 되고, 말로만 설명해요.</p>'}<button type="button" class="primary" data-open>그림 펼치기</button></main>`;
     $('[data-open]')!.addEventListener('click', () => send({ t: 'open' }));
   } else {
     app.innerHTML = `${bar(v, role)}

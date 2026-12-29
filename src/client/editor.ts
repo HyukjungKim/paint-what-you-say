@@ -8,6 +8,9 @@ const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v));
 const snapRot = (r: number) => (((Math.round(r / ROT_STEP) * ROT_STEP) % 360) + 360) % 360;
 const nearestSize = (px: number) => SIZES.reduce((best, s, i) => (Math.abs(s - px) < Math.abs(SIZES[best] - px) ? i : best), 0);
 
+/** 손잡이가 잡히는 거리 */
+const KNOB = 62;
+
 type Spot = { x: number; y: number };
 type Gesture =
   | { kind: 'drag'; dx: number; dy: number; tap: number; start: Spot; moved: boolean }
@@ -25,6 +28,8 @@ export class Editor implements Pad {
   private history: Piece[][] = [];
   private before: Piece[] | null = null;
   private pointers = new Map<number, Spot>();
+  /** 고른 조각에 붙은 손잡이의 자리 */
+  private knobs: ({ kind: 'rotate' | 'resize' } & Spot)[] = [];
   private gesture: Gesture | null = null;
   private svg: SVGSVGElement;
   private layer: SVGGElement;
@@ -187,7 +192,7 @@ export class Editor implements Pad {
     const at = this.spot(e);
     this.svg.setPointerCapture(e.pointerId);
     this.pointers.set(e.pointerId, at);
-    const handle = (e.target as Element).closest('[data-handle]')?.getAttribute('data-handle');
+    const handle = this.pointers.size === 1 ? this.knobs.find((k) => Math.hypot(k.x - at.x, k.y - at.y) <= KNOB)?.kind : undefined;
     if (this.pointers.size === 2 && this.selected >= 0) {
       const [a, b] = [...this.pointers.values()];
       this.begin();
@@ -304,6 +309,7 @@ export class Editor implements Pad {
   private draw(): void {
     this.layer.innerHTML = this.pieces.map((p) => pieceSvg(p)).join('');
     const p = this.pieces[this.selected];
+    if (!p) this.knobs = [];
     this.marks.innerHTML = p ? this.handles(p) : '';
     const color = p?.color ?? this.color;
     if (p) this.color = p.color;
@@ -329,8 +335,13 @@ export class Editor implements Pad {
     const side = p.x + reach + 60 < W - 30 ? 1 : -1;
     const [rx, ry] = [clamp(p.x, W), clamp(p.y + up * (reach + 64), H)];
     const [sx, sy] = [clamp(p.x + side * (reach + 54), W), p.y];
+    // 크기 손잡이가 나중에 그려져 위에 있으니 먼저 찾는다.
+    this.knobs = [
+      { kind: 'resize', x: sx, y: sy },
+      { kind: 'rotate', x: rx, y: ry },
+    ];
     const knob = (kind: string, x: number, y: number, mark: string) =>
-      `<g data-handle="${kind}" transform="translate(${x} ${y})"><circle r="62" fill="transparent"/><circle r="36" fill="#fff" stroke="#2c3a47" stroke-width="5"/>${mark}</g>`;
+      `<g data-handle="${kind}" transform="translate(${x} ${y})"><circle r="${KNOB}" fill="transparent"/><circle r="36" fill="#fff" stroke="#2c3a47" stroke-width="5"/>${mark}</g>`;
     return (
       `<g class="selection" fill="none" stroke="#2c3a47" stroke-width="4" aria-label="고른 조각 ${describe(p)}"><path d="${d}" stroke="#fff" stroke-width="9"/><path d="${d}" stroke-dasharray="14 10"/></g>` +
       knob('rotate', rx, ry, '<path d="M-13-9A16 16 0 1 1-15 8M-15-20V-7H-2" fill="none" stroke="#2c3a47" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>') +

@@ -31,3 +31,18 @@ it.each(['easy', 'normal', 'hard'] as const)('%s 50종류를 다 볼 때까지 �
   for (let i = 0; i < 50; i++) recent.push(generatePicture(rng, level, recent).key);
   expect(new Set(recent).size).toBe(50);
 });
+
+it('제목에 꾸미는 말이 두 번 겹치지 않는다', () => {
+  const rng = makeRng(3);
+  for (const level of ['easy', 'normal', 'hard'] as const) {
+    const recent: string[] = [];
+    for (let i = 0; i < 50; i++) {
+      const { key, title } = generatePicture(rng, level, recent);
+      recent.push(key);
+      const mood = MOODS.find((m) => title.startsWith(`${m} `));
+      if (mood) expect(title.slice(mood.length + 1), title).not.toContain(' ');
+      else expect(title).toBe(key);
+      expect(title.length).toBeGreaterThan(4);
+    }
+  }
+});

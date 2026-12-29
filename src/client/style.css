@@ -102,6 +102,7 @@ fieldset input:checked + span { border-color: var(--ink); background: var(--pape
 .switch input:checked + span::before { background: var(--navy); }
 .switch input:checked + span::after { right: 17px; background: #fff; }
 .rules { display: grid; gap: 6px; padding-left: 20px; font-size: 15px; color: var(--soft); list-style: decimal; }
+.lobby footer { position: sticky; bottom: 0; margin: 0 -16px; padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--desk); }
 .lobby footer button { width: 100%; }
 
 /* 게임 */
@@ -135,7 +136,8 @@ fieldset input:checked + span { border-color: var(--ink); background: var(--pape
 .editor { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .editor, .editor * { touch-action: none; }
 .drawer .board svg { overflow: hidden; }
-[data-handle] { cursor: grab; }
+/* 조각은 움직일 때마다 새로 그린다. 손가락이 닿은 요소가 사라지면 다음에 누르는 버튼이 먹지 않으므로 도화지가 직접 받는다. */
+.drawer .board svg > * { pointer-events: none; }
 .tools, .colors, .tray { display: grid; gap: 4px; }
 .tools { grid-template-columns: repeat(9, minmax(0, 1fr)); }
 .colors, .tray { grid-template-columns: repeat(8, minmax(0, 1fr)); }
@@ -180,8 +182,12 @@ figcaption { padding-top: 6px; text-align: center; font: 700 19px var(--title); 
 .stack { position: relative; width: min(100%, 44dvh); margin: 0 auto; }
 .stack { aspect-ratio: 4 / 5; }
 .stack > div { position: absolute; inset: 0; }
+/* 막대가 아래쪽 버튼 뒤로 숨지 않게 그림 위에 둔다. */
+.over label { order: -1; }
 .over label { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; font-size: 15px; }
 .over input { width: 100%; height: 44px; accent-color: var(--navy); touch-action: none; }
+/* 별점이 스크롤하지 않아도 보이게 한다. */
+.detail:has(.rating) .stack { width: min(100%, 32dvh); }
 .rating { display: grid; gap: 10px; }
 .rating h3 { font-size: 22px; }
 .rating > div { display: grid; grid-template-columns: repeat(5, 1fr); }
@@ -209,6 +215,11 @@ figcaption { padding-top: 6px; text-align: center; font: 700 19px var(--title); 
 .wall small { font-size: 15px; color: var(--soft); }
 
 /* 위에 뜨는 것 */
+.noticed #app.result, .noticed #app.gallery { padding-top: calc(62px + env(safe-area-inset-top)); }
+/* 눕힌 폰에서는 도화지가 너무 작아진다. */
+@media (orientation: landscape) and (max-height: 499px) {
+  .drawer::after { content: '화면을 세로로 세워 주세요'; position: absolute; inset: 48px 0 0; display: grid; place-items: center; background: var(--desk); font: 700 30px var(--title); }
+}
 #notice { position: fixed; z-index: 5; inset: calc(6px + env(safe-area-inset-top)) 0 auto; width: min(94%, 500px); margin: 0 auto; display: flex; align-items: center; gap: 8px; padding: 8px 12px; color: #fff; background: var(--ink); border-radius: var(--rough); font-size: 15px; line-height: 1.4; }
 #notice span { flex: 1; }
 #notice button { min-height: 44px; padding: 4px 12px; color: var(--ink); }
