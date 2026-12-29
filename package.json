@@ -1,0 +1,25 @@
+{
+  "name": "paint-what-you-say",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "build": "vite build",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261225.1",
+    "@playwright/test": "1.63.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  },
+  "dependencies": {
+    "@fontsource/gaegu": "^5.0.0",
+    "@fontsource/gowun-dodum": "^5.0.0"
+  }
+}
