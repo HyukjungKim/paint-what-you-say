@@ -6,6 +6,7 @@ import { generatePicture, type Picture } from './generate';
 import { makeRng } from './rng';
 import { scoreDrawing } from './score';
 import { pickSketch } from './sketches';
+import { EPIC_SKETCHES } from './sketches-epic';
 
 export interface Hit {
   word: string;
@@ -16,6 +17,8 @@ export interface Hit {
 
 export interface Round {
   picture: Picture;
+  /** 갑자기 나온 대작인지 */
+  epic?: boolean;
   describer: number;
   opened: boolean;
   /** 혼자 할 때 원본을 덮고 만들기 시작했는지 */
@@ -48,6 +51,8 @@ export interface Game {
   /** 첫 라운드를 설명하는 자리 */
   first: number;
   rounds: Round[];
+  /** 손그림에서 대작이 나올 라운드. 첫 라운드에는 나오지 않는다. */
+  epicAt?: number;
   clock: Clock | null;
   done: number[];
   ready: number[];
@@ -87,15 +92,17 @@ const canGoOn = (online: boolean[]) => online.length > 2 && online.filter(Boolea
 function startRound(game: Game, online: boolean[], seed: number): void {
   const players = online.length;
   const { mode, level } = game.settings;
-  const picture = mode === 'sketch' ? pickSketch(makeRng(seed), game.recent) : generatePicture(makeRng(seed), level, game.recent);
+  if (!game.rounds.length) game.epicAt = 1 + Math.floor(makeRng(seed ^ 0x5bd1)() * (ROUNDS - 1));
+  const epic = mode === 'sketch' && game.rounds.length === game.epicAt;
+  const picture = mode === 'sketch' ? pickSketch(makeRng(seed), game.recent, epic ? EPIC_SKETCHES : undefined) : generatePicture(makeRng(seed), level, game.recent);
   remember(game, [picture.key]);
   let describer = game.solo ? NOBODY : (game.first + game.rounds.length) % players;
   if (canGoOn(online)) while (!online[describer]) describer = (describer + 1) % players;
-  game.rounds.push({ picture, describer, opened: false, drawings: {}, inks: {}, stars: {}, entrants: [], hits: [], scored: {} });
+  game.rounds.push({ picture, epic, describer, opened: false, drawings: {}, inks: {}, stars: {}, entrants: [], hits: [], scored: {} });
   game.phase = 'draw';
   game.done = [];
   game.ready = [];
-  game.clock = game.settings.timed ? { stage: 'main', left: CLOCK.mainMs, endsAt: null } : null;
+  game.clock = game.settings.timed ? { stage: 'main', left: epic ? CLOCK.epicMs : CLOCK.mainMs, endsAt: null } : null;
 }
 
 function reveal(game: Game, online: boolean[]): void {

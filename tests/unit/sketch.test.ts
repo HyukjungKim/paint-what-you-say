@@ -3,7 +3,8 @@ import { act, current, newGame, type Game } from '../../src/game/engine';
 import { makeRng } from '../../src/game/rng';
 import { SKETCHES, pickSketch } from '../../src/game/sketches';
 import { inksFor, viewFor } from '../../src/game/view';
-import { ROUNDS } from '../../src/shared/config';
+import { EPIC_SKETCHES } from '../../src/game/sketches-epic';
+import { CLOCK, ROUNDS } from '../../src/shared/config';
 import { ERASER, INK_LIMIT, type Stroke } from '../../src/shared/ink';
 import type { Action } from '../../src/shared/protocol';
 
@@ -103,5 +104,48 @@ describe('손그림 진행', () => {
     expect(game.phase).toBe('gallery');
     expect(new Set(game.rounds.map((r) => r.picture.key)).size).toBe(ROUNDS);
     expect(inksFor(game, 0)).toHaveLength(ROUNDS);
+  });
+});
+
+describe('갑자기 나오는 대작', () => {
+  /** 별점을 주며 한 판을 끝까지 하고 대작이 나온 라운드를 돌려준다. */
+  const play = (game: Game, seed: number) => {
+    const at: number[] = [];
+    act(game, 0, both, { t: 'start' }, 0, seed);
+    for (let round = 0; round < ROUNDS; round++) {
+      const { epic, describer, picture } = current(game);
+      if (epic) at.push(round);
+      expect(EPIC_SKETCHES.some((s) => s.title === picture.title)).toBe(!!epic);
+      const drawer = 1 - describer;
+      expect(viewFor(game, drawer, presence, 0).epic).toBe(!!epic);
+      expect(JSON.stringify(viewFor(game, drawer, presence, 0))).not.toContain(picture.title);
+      if (game.clock) expect(game.clock.left).toBe(epic ? CLOCK.epicMs : CLOCK.mainMs);
+      act(game, drawer, both, { t: 'done', round, done: true }, 0, seed);
+      act(game, 0, both, { t: 'star', round, seat: drawer, stars: 3 }, 0, seed);
+      for (const seat of [0, 1]) act(game, seat, both, { t: 'next', round }, 0, seed * 31 + round);
+    }
+    expect(game.phase).toBe('gallery');
+    act(game, 0, both, { t: 'again' }, 0, seed);
+    return at;
+  };
+
+  it('손그림 한 판에 한 번, 첫 라운드가 아닌 때에 나오고 열두 판 동안 겹치지 않는다', () => {
+    const game = newGame();
+    run(game, 0, { t: 'settings', settings: { mode: 'sketch', level: 'easy', timed: true } });
+    const at = Array.from({ length: 12 }, (_, i) => play(game, 1000 + i * 7919));
+    expect(at.every((r) => r.length === 1 && r[0] > 0)).toBe(true);
+    expect(new Set(at.flat()).size).toBeGreaterThan(2);
+    expect(game.recent.filter((k) => EPIC_SKETCHES.some((s) => s.title === k))).toHaveLength(12);
+  });
+
+  it('12장이고, 선이 많으며, 저마다 금지어가 3개다', () => {
+    expect(new Set(EPIC_SKETCHES.map((s) => s.title)).size).toBe(12);
+    for (const s of EPIC_SKETCHES) {
+      expect(SKETCHES.some((other) => other.title === s.title)).toBe(false);
+      expect(new Set(s.forbidden).size, s.title).toBe(3);
+      const { svg } = pickSketch(makeRng(1), [], [s]);
+      expect(svg!.match(/[Mm]/g)!.length, s.title).toBeGreaterThan(90);
+      expect(svg).not.toMatch(/NaN|undefined/);
+    }
   });
 });

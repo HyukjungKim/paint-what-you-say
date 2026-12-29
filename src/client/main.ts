@@ -393,9 +393,10 @@ function mountDescriber(v: GameView): void {
   const { title, forbidden } = v.describing!;
   app.className = 'play describer';
   const role = v.solo ? '원본 보기' : '내가 설명할 차례';
+  const epicNote = v.epic ? `<p>선도 많고 배경도 있어요. 똑같이 그리기는 어려우니 큰 것부터 골라서 설명해 보세요.${v.clock ? ' 이번만 5분을 드려요.' : ''}</p>` : '';
   if (!v.opened) {
     app.innerHTML = `${bar(v, role)}
-      <main class="cover paper">${v.solo ? '<h2>잘 보고 기억해 주세요</h2><p>둘이 할 때는 이 그림을 말로만 설명해요.<br />소리 내어 설명해 봐도 좋아요.</p>' : '<h2>나만 보는 그림이에요</h2><p>상대에게 화면이 보이지 않게 ' + (matchMedia(WIDE).matches ? '돌려 놓고' : '들고') + ' 펼쳐 주세요.<br />손짓은 안 되고, 말로만 설명해요.</p>'}<button type="button" class="primary" data-open>그림 펼치기</button></main>`;
+      <main class="cover paper">${v.solo ? `<h2>${v.epic ? '갑자기 대작이에요!' : '잘 보고 기억해 주세요'}</h2>${epicNote}` + '<p>둘이 할 때는 이 그림을 말로만 설명해요.<br />소리 내어 설명해 봐도 좋아요.</p>' : `<h2>${v.epic ? '갑자기 대작이에요!' : '나만 보는 그림이에요'}</h2>${epicNote}` + '<p>상대에게 화면이 보이지 않게 ' + (matchMedia(WIDE).matches ? '돌려 놓고' : '들고') + ' 펼쳐 주세요.<br />손짓은 안 되고, 말로만 설명해요.</p>'}<button type="button" class="primary" data-open>그림 펼치기</button></main>`;
     $('[data-open]')!.addEventListener('click', () => send({ t: 'open' }));
   } else {
     app.innerHTML = `${bar(v, role)}
@@ -414,7 +415,7 @@ function mountDrawer(v: GameView): void {
   app.className = 'play drawer';
   app.innerHTML = `${bar(v, `${v.solo ? '기억해서' : '듣고 똑같이'} ${sketch ? '그리기' : '만들기'}`)}<main></main>${v.solo ? '<button type="button" class="quiet peek" data-peek>원본 다시 보기</button>' : ''}<p class="status" data-status hidden></p>
     <footer><button type="button" class="alarm" data-words>금지어 들었어요</button><button type="button" class="primary" data-done>${sketch ? '다 그렸어요' : '다 만들었어요'}</button></footer>`;
-  const hint = v.solo ? '기억을 떠올리면서' : '설명을 들으면서';
+  const hint = (v.epic ? '갑자기 대작이에요!<br />' : '') + (v.solo ? '기억을 떠올리면서' : '설명을 들으면서');
   pad = sketch
     ? new Sketch(inks.get(`${v.round}:${v.seat}`) ?? [], changed, () => toast('도화지가 꽉 찼어요. 되돌리기로 자리를 만들어 주세요'), hint)
     : new Editor(v.drawing!.pieces, changed, hint);

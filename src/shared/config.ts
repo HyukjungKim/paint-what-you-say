@@ -19,7 +19,8 @@ export const LEVELS = {
 } as const;
 export type Level = keyof typeof LEVELS;
 
-export const CLOCK = { mainMs: 180_000, lastMs: 20_000 };
+/** 대작이 나오면 mainMs 대신 epicMs를 준다. */
+export const CLOCK = { mainMs: 180_000, epicMs: 300_000, lastMs: 20_000 };
 
 export const FORBIDDEN = {
   penalty: 5,

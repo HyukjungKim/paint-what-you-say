@@ -1,7 +1,9 @@
 import { WIDTHS } from '../shared/ink';
+import { H, W } from '../shared/shapes';
 import type { Picture } from './generate';
 import { pick, shuffle, type Rng } from './rng';
 import { box, dot, o, type Sketch } from './sketch-kit';
+import { EPIC_SKETCHES } from './sketches-epic';
 import { MORE_SKETCHES } from './sketches-more';
 
 export const SKETCHES: Sketch[] = [
@@ -179,23 +181,46 @@ export const SKETCHES: Sketch[] = [
 ];
 
 const ORDER = 'krb';
+/** 빗금 */
+const HATCH = Array.from({ length: 70 }, (_, i) => `M${i * 26} 0L${i * 26 - H} ${H}`).join('');
+
+/** 대작은 선이 많아서 원본의 펜을 조금 가늘게 쓴다. */
+const EPIC_WIDTH = 0.62;
 
 /** 원본을 화면에 그릴 SVG 조각으로 바꾼다. */
-export const sketchSvg = (sketch: Sketch): string =>
-  sketch.lines
-    .map(([pen, d]) => {
-      const color = ORDER.indexOf(pen.toLowerCase());
-      const width = WIDTHS[pen === pen.toLowerCase() ? 0 : 1].pen;
-      return `<path d="${d}" fill="none" stroke="url(#pen${color})" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
-    })
-    .join('');
+export function sketchSvg(sketch: Sketch): string {
+  const epic = EPIC_SKETCHES.indexOf(sketch);
+  const scale = epic < 0 ? 1 : EPIC_WIDTH;
+  const layers: { svg: string; cover: string }[] = [{ svg: '', cover: '' }];
+  // 한 화면에 여러 원본이 놓여도 이름이 겹치지 않게 그림마다 다른 이름을 쓴다.
+  const id = `epic${epic}`;
+  sketch.lines.forEach(([pen, d], i) => {
+    // 새 모양이 가리는 것은 그 앞에 그린 선뿐이다.
+    if (pen === '-') return void layers.push({ svg: '', cover: d });
+    const color = ORDER.indexOf(pen[0].toLowerCase());
+    const width = WIDTHS[pen[0] === pen[0].toLowerCase() ? 0 : 1].pen * scale;
+    const line = (path: string, more = '') => `<path d="${path}" fill="none" stroke="url(#pen${color})" stroke-width="${+width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"${more}/>`;
+    const layer = layers[layers.length - 1];
+    if (pen[1] !== '/') layer.svg += line(d);
+    else layer.svg += `<clipPath id="${id}c${i}"><path d="${d}"/></clipPath>` + line(HATCH, ` clip-path="url(#${id}c${i})"`);
+  });
+  let covers = '';
+  let out = '';
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const { svg, cover } = layers[i];
+    if (svg && covers) out = `<mask id="${id}m${i}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><path d="M0 0H${W}V${H}H0Z" fill="#fff"/>${covers}</mask><g mask="url(#${id}m${i})">${svg}</g>` + out;
+    else out = svg + out;
+    if (cover) covers += `<path d="${cover}"/>`;
+  }
+  return out;
+}
 
 /** recent는 오래된 것부터 적은 최근 그림들이다. */
-export function pickSketch(rng: Rng, recent: readonly string[] = []): Picture {
+export function pickSketch(rng: Rng, recent: readonly string[] = [], from: readonly Sketch[] = SKETCHES): Picture {
   const age = (s: Sketch) => recent.lastIndexOf(s.title);
-  const fresh = SKETCHES.filter((s) => age(s) < 0);
+  const fresh = from.filter((s) => age(s) < 0);
   // 모두 최근에 나왔으면 가장 오래된 셋 중에서 고른다.
-  const sketch = pick(rng, fresh.length ? fresh : [...SKETCHES].sort((a, b) => age(a) - age(b)).slice(0, 3));
+  const sketch = pick(rng, fresh.length ? fresh : [...from].sort((a, b) => age(a) - age(b)).slice(0, 3));
   // 진짜 3개는 서로 어울리는 말이라, 가짜도 다른 그림의 3개를 통째로 섞어야 티가 나지 않는다.
   const words: string[] = [...sketch.forbidden];
   for (const other of shuffle(rng, SKETCHES)) {

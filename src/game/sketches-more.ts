@@ -1,17 +1,4 @@
-import { box, dot, o, type Sketch } from './sketch-kit';
-
-const eyes = (x: number, y: number, gap = 45) => dot(x - gap, y) + dot(x + gap, y);
-/** 입꼬리가 올라간 입. h가 음수면 울상이다. */
-const mouth = (x: number, y: number, w = 35, h = 40) => `M${x - w} ${y}Q${x} ${y + h} ${x + w} ${y}`;
-const face = (x: number, y: number, gap = 45) => eyes(x, y, gap) + mouth(x, y + 45);
-const wave = (x: number, y: number, n: number, w = 44, h = 40) => `M${x} ${y}` + `q${w} ${-h} ${w * 2} 0`.repeat(n);
-const spin = (x: number, y: number, r: number, deg: number) => `${Math.round(x + r * Math.cos((deg * Math.PI) / 180))} ${Math.round(y + r * Math.sin((deg * Math.PI) / 180))}`;
-const star = (x: number, y: number, r: number) => 'M' + Array.from({ length: 10 }, (_, i) => spin(x, y, i % 2 ? r * 0.45 : r, i * 36 - 90)).join('L') + 'Z';
-const rays = (x: number, y: number, from: number, to: number, n: number, start = 0, end = 360) =>
-  Array.from({ length: n }, (_, i) => start + ((end - start) * i) / (end - start === 360 ? n : n - 1)).map((a) => `M${spin(x, y, from, a)}L${spin(x, y, to, a)}`).join('');
-const heart = (x: number, y: number, s: number) => `M${x} ${y + s}Q${x - s * 1.6} ${y - s * 0.1} ${x - s * 0.8} ${y - s * 0.7}Q${x - s * 0.2} ${y - s} ${x} ${y - s * 0.3}Q${x + s * 0.2} ${y - s} ${x + s * 0.8} ${y - s * 0.7}Q${x + s * 1.6} ${y - s * 0.1} ${x} ${y + s}Z`;
-const drop = (x: number, y: number, s: number) => `M${x} ${y - s}Q${x + s} ${y + s * 0.3} ${x} ${y + s * 0.6}Q${x - s} ${y + s * 0.3} ${x} ${y - s}Z`;
-const cloud = (x: number, y: number, s: number) => `M${x - s} ${y}q${-s * 0.5} ${-s * 0.6} ${s * 0.3} ${-s * 0.6}q${s * 0.2} ${-s * 0.7} ${s * 0.8} ${-s * 0.3}q${s * 0.7} ${-s * 0.2} ${s * 0.6} ${s * 0.4}q${s * 0.5} ${s * 0.1} ${s * 0.2} ${s * 0.5}Z`;
+import { box, dot, o, eyes, mouth, face, wave, star, rays, heart, drop, cloud, type Sketch } from './sketch-kit';
 
 export const MORE_SKETCHES: Sketch[] = [
   { title: '비행기를 놓친 여행 가방', forbidden: ['여행', '가방', '공항'], lines: [

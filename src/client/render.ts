@@ -60,9 +60,12 @@ export function ring(piece: Piece): string {
   return `<g class="ring" fill="none" stroke-linejoin="round"><path d="${d}" stroke="#fff" stroke-width="18"/><path d="${d}" stroke="#d6332a" stroke-width="9"/></g>`;
 }
 
+let copies = 0;
+/** 대작은 가리개와 빗금 틀에 이름을 쓴다. 같은 원본을 여러 번 그려도 숨겨진 쪽의 틀을 쓰지 않게 이름을 나눈다. */
+const own = (svg: string) => (svg.includes('epic') ? svg.replace(/epic\d+/g, `$&x${copies++}y`) : svg);
 /** 손그림 원본. 내용은 서버가 보내 준 우리 그림이다. */
 export const sketchPicture = (svg: string, { label = '', grid = false } = {}) =>
-  `<svg class="picture" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${grid ? guides : ''}${svg}</svg>`;
+  `<svg class="picture" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${grid ? guides : ''}${own(svg)}</svg>`;
 
 export const picture = (pieces: Piece[], { extra = '', label = '', grid = false } = {}) =>
   `<svg class="picture" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${grid ? guides : ''}${piecesSvg(pieces)}${extra}</svg>`;

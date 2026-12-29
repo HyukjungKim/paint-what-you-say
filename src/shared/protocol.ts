@@ -101,6 +101,8 @@ export interface GameView {
   describer: number;
   /** 설명하는 사람이 그림을 펼쳤는지 */
   opened: boolean;
+  /** 갑자기 나온 대작 라운드인지. 무슨 그림인지는 알려 주지 않는다. */
+  epic: boolean;
   /** 자리를 잃은 기기가 다시 들어오려고 기다리는지 */
   rejoinRequest: boolean;
   /** 끊긴 사람을 기다리지 않고 공개할 수 있는지 (3명 이상일 때) */
