@@ -35,7 +35,7 @@ export class Editor implements Pad {
   private layer: SVGGElement;
   private marks: SVGGElement;
 
-  constructor(pieces: Piece[], private onChange: () => void) {
+  constructor(pieces: Piece[], private onChange: () => void, hint: string) {
     this.pieces = pieces.map((p) => ({ ...p }));
     this.el.className = 'editor';
     const commit = this.onChange;
@@ -44,7 +44,7 @@ export class Editor implements Pad {
       commit();
     };
     this.el.innerHTML = `
-      <div class="board"><div class="paper"><svg viewBox="0 0 ${W} ${H}" aria-label="내 도화지">${guides}<g data-layer></g><g data-marks></g></svg></div></div>
+      <div class="board"><div class="paper"><svg viewBox="0 0 ${W} ${H}" aria-label="내 도화지">${guides}<g data-layer></g><g data-marks></g></svg><p class="hint" data-hint>${hint}<br /><span class="below">아래 </span>조각을 눌러 꺼내세요</p></div></div>
       <div class="tools" role="toolbar" aria-label="고른 조각 다루기">
         ${[
           ['left', '왼쪽으로 돌리기'],
@@ -308,6 +308,8 @@ export class Editor implements Pad {
 
   private draw(): void {
     this.layer.innerHTML = this.pieces.map((p) => pieceSvg(p)).join('');
+    // 처음 하는 사람을 위한 안내. 첫 조각을 꺼내면 사라진다.
+    this.el.querySelector<HTMLElement>('[data-hint]')!.hidden = !this.empty || !!this.history.length;
     const p = this.pieces[this.selected];
     if (!p) this.knobs = [];
     this.marks.innerHTML = p ? this.handles(p) : '';

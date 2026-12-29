@@ -7,7 +7,9 @@ for (const [name, width, height] of [['폰', 390, 780], ['아이패드', 1180, 7
     await page.setViewportSize({ width, height });
     await page.goto('/');
     for (const button of ['혼자 해 보기', '시작하기', '그림 펼치기', '덮고 만들기']) await page.getByRole('button', { name: button }).tap();
+    await expect(page.locator('[data-hint]')).toContainText('조각을 눌러 꺼내세요');
     await page.locator('[data-shape=square]').tap();
+    await expect(page.locator('[data-hint]')).toBeHidden();
     const cdp = await page.context().newCDPSession(page);
     const drag = async (from: { x: number; y: number }, dx: number, dy: number) => {
       const at = (t: number) => [{ x: from.x + dx * t, y: from.y + dy * t, id: 0 }];

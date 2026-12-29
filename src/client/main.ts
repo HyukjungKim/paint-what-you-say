@@ -414,9 +414,10 @@ function mountDrawer(v: GameView): void {
   app.className = 'play drawer';
   app.innerHTML = `${bar(v, `${v.solo ? '기억해서' : '듣고 똑같이'} ${sketch ? '그리기' : '만들기'}`)}<main></main>${v.solo ? '<button type="button" class="quiet peek" data-peek>원본 다시 보기</button>' : ''}<p class="status" data-status hidden></p>
     <footer><button type="button" class="alarm" data-words>금지어 들었어요</button><button type="button" class="primary" data-done>${sketch ? '다 그렸어요' : '다 만들었어요'}</button></footer>`;
+  const hint = v.solo ? '기억을 떠올리면서' : '설명을 들으면서';
   pad = sketch
-    ? new Sketch(inks.get(`${v.round}:${v.seat}`) ?? [], changed, () => toast('도화지가 꽉 찼어요. 되돌리기로 자리를 만들어 주세요'))
-    : new Editor(v.drawing!.pieces, changed);
+    ? new Sketch(inks.get(`${v.round}:${v.seat}`) ?? [], changed, () => toast('도화지가 꽉 찼어요. 되돌리기로 자리를 만들어 주세요'), hint)
+    : new Editor(v.drawing!.pieces, changed, hint);
   $('main')!.appendChild(pad.el);
   $('[data-exit]')!.addEventListener('click', leave);
   $('[data-peek]')?.addEventListener('click', () => {

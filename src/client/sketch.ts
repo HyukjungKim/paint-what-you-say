@@ -26,7 +26,7 @@ export class Sketch implements Pad {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
 
-  constructor(private strokes: Stroke[], private onChange: () => void, private onFull: () => void) {
+  constructor(private strokes: Stroke[], private onChange: () => void, private onFull: () => void, hint: string) {
     this.strokes = [...strokes];
     this.same = this.there = strokes.length;
     this.points = countPoints(strokes);
@@ -34,7 +34,7 @@ export class Sketch implements Pad {
     // 넓은 화면에서는 도화지가 커지므로 더 촘촘하게 그린다.
     const fine = matchMedia(WIDE).matches ? 2 : 1;
     this.el.innerHTML = `
-      <div class="board"><div class="paper"><svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${guides}</svg><canvas width="${W * fine}" height="${H * fine}" role="img" aria-label="내 도화지"></canvas></div></div>
+      <div class="board"><div class="paper"><svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${guides}</svg><canvas width="${W * fine}" height="${H * fine}" role="img" aria-label="내 도화지"></canvas><p class="hint" data-hint>${hint}<br />여기에 그려 보세요</p></div></div>
       <div class="pens" role="toolbar" aria-label="그리기 도구">
         ${PENS.map((p, i) => `<button type="button" class="pen" data-pen="${i}" aria-label="${p.name} 펜" style="--c:${p.color}"><i></i></button>`).join('')}
         <button type="button" data-pen="${ERASER}" aria-label="지우개">${icon('eraser')}</button>
@@ -44,6 +44,7 @@ export class Sketch implements Pad {
     this.canvas = this.el.querySelector('canvas')!;
     this.ctx = this.canvas.getContext('2d')!;
     paint(this.canvas, this.strokes);
+    this.el.querySelector<HTMLElement>('[data-hint]')!.hidden = !!strokes.length;
 
     this.canvas.addEventListener('pointerdown', (e) => this.down(e));
     this.canvas.addEventListener('pointermove', (e) => this.move(e));
@@ -119,6 +120,7 @@ export class Sketch implements Pad {
 
   private start(e: PointerEvent, at: [number, number]): void {
     const stroke = { id: crypto.getRandomValues(new Uint32Array(1))[0], pen: this.pen, width: this.width, points: [...at] };
+    this.el.querySelector<HTMLElement>('[data-hint]')!.hidden = true;
     this.live = { id: e.pointerId, touch: e.pointerType === 'touch', stroke };
     this.trace();
   }

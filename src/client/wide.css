@@ -147,6 +147,7 @@
   .play .bar p { font-size: clamp(19px, 1.7vw, 23px); }
   .play .bar time { font-size: 26px; }
   .play .board { grid-column: 1; grid-row: 1 / -1; height: 100%; }
+  .hint .below { display: none; }
   .drawer { grid-template-rows: auto auto auto auto auto auto 1fr; }
   .drawer .tools, .drawer .pens { grid-column: 2; grid-row: 2; }
   .drawer .colors { grid-column: 2; grid-row: 3; }

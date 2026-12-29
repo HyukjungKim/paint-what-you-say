@@ -63,6 +63,7 @@ test('아이패드에서 손바닥이 먼저 닿아도 펜으로 그은 것만 �
   await setup(phone, pad, { mode: 'sketch' });
   const { page } = pad;
   await fits(page);
+  await expect(page.locator('[data-hint]')).toBeVisible();
   await page.locator('.sketch canvas').evaluate((c) => {
     c.setPointerCapture = () => {};
     const box = c.getBoundingClientRect();
@@ -82,6 +83,7 @@ test('아이패드에서 손바닥이 먼저 닿아도 펜으로 그은 것만 �
     expect(await inked(page, '.sketch canvas', 620, 800)).toBe(false);
   };
   await only();
+  await expect(page.locator('[data-hint]')).toBeHidden();
   await page.setViewportSize({ width: 820, height: 1106 });
   await only();
   await fits(page);
