@@ -18,6 +18,8 @@ export interface Round {
   picture: Picture;
   describer: number;
   opened: boolean;
+  /** 혼자 할 때 원본을 덮고 만들기 시작했는지 */
+  covered?: boolean;
   /** 자리 번호별 그림 */
   drawings: Record<number, Piece[]>;
   /** 자리 번호별 손그림 */
@@ -39,6 +41,8 @@ export interface Clock {
 }
 
 export interface Game {
+  /** 혼자 해 보는 방. 한 사람이 원본을 보고, 덮은 뒤 만든다. */
+  solo?: boolean;
   phase: Phase;
   settings: Settings;
   /** 첫 라운드를 설명하는 자리 */
@@ -51,7 +55,12 @@ export interface Game {
   recent: string[];
 }
 
-export const newGame = (): Game => ({
+/** 혼자 할 때는 설명하는 자리가 없고, 한 자리가 만들기까지 한다. */
+const NOBODY = -1;
+export const minPlayers = (game: Game) => (game.solo ? 1 : MIN_PLAYERS);
+
+export const newGame = (solo = false): Game => ({
+  solo,
   phase: 'lobby',
   settings: { mode: 'pieces', level: 'easy', timed: false },
   first: 0,
@@ -80,7 +89,7 @@ function startRound(game: Game, online: boolean[], seed: number): void {
   const { mode, level } = game.settings;
   const picture = mode === 'sketch' ? pickSketch(makeRng(seed), game.recent) : generatePicture(makeRng(seed), level, game.recent);
   remember(game, [picture.key]);
-  let describer = (game.first + game.rounds.length) % players;
+  let describer = game.solo ? NOBODY : (game.first + game.rounds.length) % players;
   if (canGoOn(online)) while (!online[describer]) describer = (describer + 1) % players;
   game.rounds.push({ picture, describer, opened: false, drawings: {}, inks: {}, stars: {}, entrants: [], hits: [], scored: {} });
   game.phase = 'draw';
@@ -135,7 +144,7 @@ export function act(game: Game, seat: number, online: boolean[], action: Action,
     return true;
   }
   if (action.t === 'start') {
-    if (game.phase !== 'lobby' || seat !== hostOf(online) || players < MIN_PLAYERS || !online.every(Boolean)) return false;
+    if (game.phase !== 'lobby' || seat !== hostOf(online) || players < minPlayers(game) || !online.every(Boolean)) return false;
     game.rounds = [];
     startRound(game, online, seed);
     return true;
@@ -151,7 +160,7 @@ export function act(game: Game, seat: number, online: boolean[], action: Action,
   const round = current(game);
   if (!round) return false;
   if (action.t === 'open') {
-    if (game.phase !== 'draw' || seat !== round.describer || round.opened) return false;
+    if (game.phase !== 'draw' || (!game.solo && seat !== round.describer) || round.opened) return false;
     round.opened = true;
     return true;
   }
@@ -179,7 +188,13 @@ export function act(game: Game, seat: number, online: boolean[], action: Action,
     return true;
   }
 
-  if (game.phase !== 'draw' || seat === round.describer) return false;
+  if (action.t === 'cover') {
+    if (!game.solo || game.phase !== 'draw' || !round.opened || round.covered) return false;
+    round.covered = true;
+    return true;
+  }
+
+  if (game.phase !== 'draw' || seat === round.describer || (game.solo && !round.covered)) return false;
   switch (action.t) {
     case 'draw': {
       const pieces = parsePieces(action.pieces, MAX_PIECES);
@@ -235,7 +250,7 @@ export function tick(game: Game, online: boolean[], now: number, seed: number): 
     clock.endsAt += CLOCK.lastMs;
   }
   const round = current(game);
-  const running = round.opened && online[round.describer] && drawersOf(round, online.length).some((s) => online[s] && !game.done.includes(s));
+  const running = (game.solo ? round.covered : round.opened && online[round.describer]) && drawersOf(round, online.length).some((s) => online[s] && !game.done.includes(s));
   if (running && clock.endsAt === null) clock.endsAt = now + clock.left;
   if (!running && clock.endsAt !== null) {
     clock.left = Math.max(0, clock.endsAt - now);

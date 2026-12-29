@@ -92,6 +92,8 @@ export interface GameView {
   seat: number;
   /** 설정을 바꾸고 시작하는 자리. 접속해 있는 첫 번째 사람이다. */
   host: number;
+  /** 혼자 해 보는 방인지 */
+  solo: boolean;
   phase: Phase;
   settings: Settings;
   players: PlayerView[];
@@ -114,6 +116,8 @@ export type Action =
   | { t: 'settings'; settings: Settings }
   | { t: 'start' }
   | { t: 'open' }
+  /** 혼자 할 때 원본을 덮고 만들기 시작한다 */
+  | { t: 'cover'; round: number }
   | { t: 'draw'; round: number; pieces: Piece[] }
   /** 앞의 from획은 그대로 두고 그 뒤를 strokes로 바꾼다. 되돌리기도 이것으로 보낸다. */
   | { t: 'ink'; round: number; from: number; strokes: Stroke[] }

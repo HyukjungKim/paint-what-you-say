@@ -116,6 +116,10 @@ fieldset input:checked + span { border-color: var(--ink); background: var(--pape
 .play .board { flex: 1; min-height: 0; width: 100%; container-type: size; display: grid; place-items: center; }
 .play .board .paper { position: relative; width: min(100cqw, 80cqh); aspect-ratio: 4 / 5; }
 .play .board svg, .play .board canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; aspect-ratio: auto; }
+.solo { display: grid; gap: 8px; }
+.solo p { color: var(--soft); }
+.peek { align-self: center; margin-top: 4px; }
+#sheet .card > .paper { width: min(100%, 44vh); margin: 0 auto; }
 .describer main { gap: 10px; }
 .describer .title { text-align: center; }
 .play .cover { flex: none; margin: auto 0; padding: 40px 24px; display: grid; gap: 16px; text-align: center; }

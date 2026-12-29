@@ -1,8 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
-import { act, current, drawersOf, hostOf, newGame, remember, tick, type Game } from '../game/engine';
+import { act, current, drawersOf, hostOf, minPlayers, newGame, remember, tick, type Game } from '../game/engine';
 import { inksFor, viewFor } from '../game/view';
 import { CHARACTERS } from '../shared/characters';
-import { MAX_PLAYERS, MIN_PLAYERS, NETWORK } from '../shared/config';
+import { MAX_PLAYERS, NETWORK } from '../shared/config';
 import type { Stroke } from '../shared/ink';
 import { CLOSE_REFUSED, CLOSE_REPLACED, PING, PONG, type ClientMessage, type RefuseReason, type ServerMessage } from '../shared/protocol';
 import type { Env } from './index';
@@ -43,9 +43,9 @@ export class Room extends DurableObject<Env> {
   }
 
   /** 비어 있는 번호면 방을 만들고 첫 번째 자리의 토큰을 돌려준다. */
-  async create(code: string): Promise<string | null> {
+  async create(code: string, solo = false): Promise<string | null> {
     if (this.saved) return null;
-    this.saved = { code, seats: [], game: newGame(), touchedAt: Date.now() };
+    this.saved = { code, seats: [], game: newGame(solo), touchedAt: Date.now() };
     const { token } = this.addSeat();
     await this.save();
     return token;
@@ -77,7 +77,7 @@ export class Room extends DurableObject<Env> {
 
     const { game } = this.saved;
     let online = this.presence();
-    if (message.t === 'start' && game.phase === 'lobby' && seat === hostOf(online) && online.filter(Boolean).length >= MIN_PLAYERS) {
+    if (message.t === 'start' && game.phase === 'lobby' && seat === hostOf(online) && online.filter(Boolean).length >= minPlayers(game)) {
       // 대기실에서 끊긴 사람은 빼고 시작한다.
       this.saved.seats = this.saved.seats.filter((_, i) => online[i]);
       // 자리는 없어졌는데 소켓만 남아 있으면 끊는다. 다시 접속하면 이미 시작했다고 알려 준다.
@@ -138,8 +138,11 @@ export class Room extends DurableObject<Env> {
     if (this.seatOf(ws) >= 0 || this.tagOf(ws).waiting) return;
     if (game.phase === 'lobby' && Array.isArray(recent)) remember(game, recent.filter((k) => typeof k === 'string' && k.length < 40).slice(-60));
     let seat = seats.find((s) => s.token === token);
-    if (!seat && game.phase === 'lobby' && seats.length < MAX_PLAYERS) seat = this.addSeat();
+    if (!seat && !game.solo && game.phase === 'lobby' && seats.length < MAX_PLAYERS) seat = this.addSeat();
     if (seat) return this.sit(ws, seat);
+
+    // 혼자 해 보는 방에는 아무도 들어오지 않는다.
+    if (game.solo) return this.refuse(ws, 'full');
 
     // 빈자리는 없지만 끊긴 사람이 있으면, 남은 사람에게 물어본다.
     const online = this.presence();

@@ -40,6 +40,7 @@ export function viewFor(game: Game, seat: number, presence: Presence, now: numbe
     code: presence.code,
     seat,
     host: hostOf(presence.online),
+    solo: !!game.solo,
     phase: game.phase,
     settings: game.settings,
     players: presence.characters.map((character, i) => ({
@@ -60,10 +61,11 @@ export function viewFor(game: Game, seat: number, presence: Presence, now: numbe
       const { stage, left, endsAt } = game.clock;
       view.clock = { stage, remainingMs: endsAt === null ? left : Math.max(0, endsAt - now), running: endsAt !== null };
     }
-    if (seat === round.describer) {
+    if (game.solo || seat === round.describer) {
       const { title, pieces, svg, forbidden } = round.picture;
       view.describing = { title, pieces, svg, forbidden };
-    } else {
+    }
+    if (game.solo ? round.covered : seat !== round.describer) {
       view.drawing = { words: round.picture.words, pieces: round.drawings[seat] ?? [], taps: round.hits.filter((h) => h.by === seat).length };
     }
   }

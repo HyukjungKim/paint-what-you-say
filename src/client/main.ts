@@ -137,17 +137,18 @@ function home(message = ''): void {
       ${message ? `<p class="message" role="alert">${message}</p>` : ''}
       ${last ? `<button type="button" class="primary" data-last>${last}번 방 이어하기</button>` : ''}
       <button type="button" class="${last ? '' : 'primary'}" data-create>방 만들기</button>
+      <button type="button" data-solo>혼자 해 보기</button>
       <form>
         <label for="code">방 번호를 받았다면</label>
         <div><input id="code" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[1-9][0-9]{3}" placeholder="0000" required /><button type="submit">들어가기</button></div>
       </form>
     </main>`;
   $('[data-last]')?.addEventListener('click', () => enter(last!));
-  $('[data-create]')!.addEventListener('click', async (e) => {
+  const create = async (e: Event, solo: boolean) => {
     const button = e.currentTarget as HTMLButtonElement;
     button.disabled = true;
     try {
-      const response = await fetch('/api/rooms', { method: 'POST' });
+      const response = await fetch(`/api/rooms${solo ? '?solo' : ''}`, { method: 'POST' });
       if (!response.ok) throw new Error();
       const { code, token } = (await response.json()) as { code: string; token: string };
       remember(code, token);
@@ -155,7 +156,9 @@ function home(message = ''): void {
     } catch {
       home('방을 만들지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.');
     }
-  });
+  };
+  $('[data-create]')!.addEventListener('click', (e) => void create(e, false));
+  $('[data-solo]')!.addEventListener('click', (e) => void create(e, true));
   $('form')!.addEventListener('submit', (e) => {
     e.preventDefault();
     enter($<HTMLInputElement>('#code')!.value);
@@ -273,7 +276,7 @@ function render(v: GameView): void {
     toastBox.classList.remove('on');
     if (!drawing) pad = null;
     window.scrollTo(0, 0);
-    if (v.phase === 'lobby') mountLobby();
+    if (v.phase === 'lobby') mountLobby(v);
     else if (v.phase === 'result') mountResult(v, v.result!);
     else if (v.phase === 'gallery') mountGallery(v, v.gallery!);
     else if (drawing) mountDrawer(v);
@@ -289,11 +292,12 @@ function render(v: GameView): void {
 
 function leave(): void {
   const lobby = view?.phase === 'lobby';
-  openSheet(`<h2>방에서 나갈까요?</h2><p>${lobby ? '방 번호로 다시 들어올 수 있어요.' : '첫 화면의 이어하기로 같은 자리에 돌아올 수 있어요.'}</p><div class="row"><button type="button" data-close>계속하기</button><button type="button" class="primary" data-leave>나가기</button></div>`);
+  const over = lobby || !!view?.solo;
+  openSheet(`<h2>${view?.solo ? '혼자 해 보기를 끝낼까요?' : '방에서 나갈까요?'}</h2><p>${view?.solo ? '지금까지 한 그림은 남지 않아요.' : lobby ? '방 번호로 다시 들어올 수 있어요.' : '첫 화면의 이어하기로 같은 자리에 돌아올 수 있어요.'}</p><div class="row"><button type="button" data-close>계속하기</button><button type="button" class="primary" data-leave>나가기</button></div>`);
   $('[data-leave]', sheet)!.addEventListener('click', () => {
     flush();
     send({ t: 'leave' });
-    if (lobby) forgetLast();
+    if (over) forgetLast();
     goHome();
   });
 }
@@ -301,13 +305,17 @@ function leave(): void {
 const badge = (character: number, note = '') =>
   `<span class="who" style="--c:${CHARACTERS[character].color}"><i aria-hidden="true"></i><b>${CHARACTERS[character].name}</b>${note ? `<small>${note}</small>` : ''}</span>`;
 
-function mountLobby(): void {
+function mountLobby(v: GameView): void {
   app.className = 'lobby';
   app.innerHTML = `
     <main>
       <header><button type="button" class="quiet" data-exit>나가기</button></header>
-      <section class="ticket paper"><p>방 번호</p><strong data-code></strong><button type="button" data-invite>초대 링크 보내기</button></section>
-      <ul class="people" data-people></ul>
+      ${
+        v.solo
+          ? '<section class="solo"><h1>혼자 해 보기</h1><p>원본을 잘 본 다음, 덮고 기억해서 똑같이 만들어요. 여기서 본 그림은 다음에 만드는 방에서 되도록 빼 드려요.</p></section>'
+          : `<section class="ticket paper"><p>방 번호</p><strong data-code></strong><button type="button" data-invite>초대 링크 보내기</button></section>
+      <ul class="people" data-people></ul>`
+      }
       <fieldset class="modes"><legend>놀이 방법</legend>
         ${(Object.keys(MODES) as Mode[]).map((m) => `<label><input type="radio" name="mode" value="${m}" /><span><b>${MODES[m].label}</b><small>${MODES[m].hint}</small></span></label>`).join('')}
       </fieldset>
@@ -315,15 +323,15 @@ function mountLobby(): void {
         ${(Object.keys(LEVELS) as Level[]).map((l) => `<label><input type="radio" name="level" value="${l}" /><span><b>${LEVELS[l].label}</b><small>${LEVELS[l].hint}</small></span></label>`).join('')}
       </fieldset>
       <label class="switch"><input type="checkbox" data-timed /><span><b>3분 모드</b><small>시간이 다 되면 마무리 20초를 더 줘요</small></span></label>
-      <ol class="rules">
+      ${v.solo ? '' : `<ol class="rules">
         <li>설명하는 사람만 원본을 봐요. 손짓하거나 화면을 보여주면 안 돼요.</li>
         <li>금지어를 말하면 한 번에 5점이 깎여요. 듣는 사람이 눌러서 기록해요.</li>
         <li>질문은 마음껏 해도 돼요. ${ROUNDS}라운드 동안 번갈아 설명해요.</li>
-      </ol>
+      </ol>`}
       <footer><button type="button" class="primary" data-start></button></footer>
     </main>`;
   $('[data-exit]')!.addEventListener('click', leave);
-  $('[data-invite]')!.addEventListener('click', invite);
+  $('[data-invite]')?.addEventListener('click', invite);
   $('[data-start]')!.addEventListener('click', () => send({ t: 'start' }));
   app.querySelectorAll<HTMLInputElement>('fieldset input, .switch input').forEach((input) =>
     input.addEventListener('change', () =>
@@ -348,8 +356,8 @@ async function invite(): Promise<void> {
 
 function patchLobby(v: GameView): void {
   const host = v.seat === v.host;
-  $('[data-code]')!.textContent = v.code;
-  $('[data-people]')!.innerHTML =
+  if (!v.solo) $('[data-code]')!.textContent = v.code;
+  if (!v.solo) $('[data-people]')!.innerHTML =
     v.players.map((p, i) => `<li class="${p.online ? '' : 'off'}">${badge(p.character, [i === v.seat ? '나' : '', i === v.host ? '방장' : '', p.online ? '' : '연결 끊김'].filter(Boolean).join(', '))}</li>`).join('') +
     (v.players.length < MAX_PLAYERS ? `<li class="empty">${v.players.length < MIN_PLAYERS ? '친구를 기다리는 중' : `${MAX_PLAYERS}명까지 함께해요`}</li>` : '');
   $('[data-level]')!.hidden = v.settings.mode === 'sketch';
@@ -362,9 +370,9 @@ function patchLobby(v: GameView): void {
   timed.disabled = !host;
   const start = $<HTMLButtonElement>('[data-start]')!;
   const here = v.players.filter((p) => p.online).length;
-  const enough = here >= MIN_PLAYERS;
+  const enough = v.solo || here >= MIN_PLAYERS;
   start.disabled = !host || !enough;
-  start.textContent = !enough ? '두 명이 모이면 시작할 수 있어요' : host ? (here > MIN_PLAYERS || here < v.players.length ? `${here}명이서 시작하기` : '시작하기') : '방장이 시작하기를 기다려요';
+  start.textContent = !enough ? '두 명이 모이면 시작할 수 있어요' : host ? (here > MIN_PLAYERS || (!v.solo && here < v.players.length) ? `${here}명이서 시작하기` : '시작하기') : '방장이 시작하기를 기다려요';
 }
 
 const bar = (v: GameView, role: string) =>
@@ -373,16 +381,18 @@ const bar = (v: GameView, role: string) =>
 function mountDescriber(v: GameView): void {
   const { title, forbidden } = v.describing!;
   app.className = 'play describer';
+  const role = v.solo ? '원본 보기' : '내가 설명할 차례';
   if (!v.opened) {
-    app.innerHTML = `${bar(v, '내가 설명할 차례')}
-      <main class="cover paper"><h2>나만 보는 그림이에요</h2><p>상대에게 화면이 보이지 않게 들고 펼쳐 주세요.<br />손짓은 안 되고, 말로만 설명해요.</p><button type="button" class="primary" data-open>그림 펼치기</button></main>`;
+    app.innerHTML = `${bar(v, role)}
+      <main class="cover paper">${v.solo ? '<h2>잘 보고 기억해 주세요</h2><p>둘이 할 때는 이 그림을 말로만 설명해요.<br />소리 내어 설명해 봐도 좋아요.</p>' : '<h2>나만 보는 그림이에요</h2><p>상대에게 화면이 보이지 않게 들고 펼쳐 주세요.<br />손짓은 안 되고, 말로만 설명해요.</p>'}<button type="button" class="primary" data-open>그림 펼치기</button></main>`;
     $('[data-open]')!.addEventListener('click', () => send({ t: 'open' }));
   } else {
-    app.innerHTML = `${bar(v, '내가 설명할 차례')}
+    app.innerHTML = `${bar(v, role)}
       <main><h2 class="title">${title}</h2>
       <div class="board"><div class="paper">${original(v.describing!, { label: `원본 그림: ${title}`, grid: true })}</div></div>
       <section class="forbidden"><h3>말하면 안 돼요</h3><ul>${forbidden.map((w) => `<li>${w}</li>`).join('')}</ul></section>
-      <p class="status" data-status></p></main>`;
+      ${v.solo ? '<button type="button" class="primary" data-cover>덮고 만들기</button>' : '<p class="status" data-status></p>'}</main>`;
+    $('[data-cover]')?.addEventListener('click', () => send({ t: 'cover', round: view!.round }));
   }
   $('[data-exit]')!.addEventListener('click', leave);
 }
@@ -391,13 +401,17 @@ function mountDrawer(v: GameView): void {
   const sketch = v.settings.mode === 'sketch';
   revealing = -1;
   app.className = 'play drawer';
-  app.innerHTML = `${bar(v, sketch ? '듣고 똑같이 그리기' : '듣고 똑같이 만들기')}<main></main><p class="status" data-status hidden></p>
+  app.innerHTML = `${bar(v, `${v.solo ? '기억해서' : '듣고 똑같이'} ${sketch ? '그리기' : '만들기'}`)}<main></main>${v.solo ? '<button type="button" class="quiet peek" data-peek>원본 다시 보기</button>' : ''}<p class="status" data-status hidden></p>
     <footer><button type="button" class="alarm" data-words>금지어 들었어요</button><button type="button" class="primary" data-done>${sketch ? '다 그렸어요' : '다 만들었어요'}</button></footer>`;
   pad = sketch
     ? new Sketch(inks.get(`${v.round}:${v.seat}`) ?? [], changed, () => toast('도화지가 꽉 찼어요. 되돌리기로 자리를 만들어 주세요'))
     : new Editor(v.drawing!.pieces, changed);
   $('main')!.appendChild(pad.el);
   $('[data-exit]')!.addEventListener('click', leave);
+  $('[data-peek]')?.addEventListener('click', () => {
+    const { describing } = view!;
+    openSheet(`<h2>${describing!.title}</h2><div class="paper">${original(describing!, { label: '원본', grid: true })}</div><button type="button" class="primary" data-close>덮고 계속하기</button>`);
+  });
   $('[data-words]')!.addEventListener('click', () => {
     const { words } = view!.drawing!;
     openSheet(`<h2>어떤 말을 들었나요?</h2><p>진짜 금지어는 이 중 3개예요. 결과에서 공개돼요.</p><div class="words">${words.map((w) => `<button type="button" data-word="${w}">${w}</button>`).join('')}</div><button type="button" data-close>닫기</button>`);
@@ -561,7 +575,7 @@ function mountDetail(v: GameView, r: ResultView): void {
         scored
           ? `<p class="worst">${worstLine(r, entry)}${scored.extra ? `<br />원본에 없는 조각이 ${scored.extra}개 있어요` : ''}</p>
       <dl class="parts">${PARTS.map(([key, label]) => `<div><dt>${label}</dt><dd><i style="width:${scored.parts[key]}%"></i></dd><dd>${scored.parts[key]}</dd></div>`).join('')}</dl>`
-          : `<section class="rating"><h3>얼마나 닮았는지 의논해서 별점을 골라 주세요</h3>
+          : `<section class="rating"><h3>얼마나 닮았는지 ${v.solo ? '' : '의논해서 '}별점을 골라 주세요</h3>
         <div role="group" aria-label="별점">${Array.from({ length: STARS.max }, (_, i) => `<button type="button" data-star="${i + 1}" aria-label="별 ${i + 1}개"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5l5.800 12.400 13.400 1.700-9.900 9.300 2.600 13.400L24 35.200 12.100 41.800l2.600-13.400-9.900-9.300 13.400-1.700z"/></svg></button>`).join('')}</div>
         <p class="score" data-score></p></section>`
       }`;
@@ -599,7 +613,7 @@ function patchResult(v: GameView, r: ResultView): void {
   const base = entry.scored?.score ?? (entry.stars ?? 0) * STARS.worth;
   $('[data-score]')!.innerHTML =
     entry.final === null
-      ? `<small class="hint">별 하나에 ${STARS.worth}점이에요. 한 사람이 누르면 모두의 화면에 보여요.${r.penalty ? ` 금지어 ${r.penalty / FORBIDDEN.penalty}번으로 ${r.penalty}점이 깎여요.` : ''}</small>`
+      ? `<small class="hint">별 하나에 ${STARS.worth}점이에요.${v.solo ? '' : ' 한 사람이 누르면 모두의 화면에 보여요.'}${r.penalty ? ` 금지어 ${r.penalty / FORBIDDEN.penalty}번으로 ${r.penalty}점이 깎여요.` : ''}</small>`
       : `<strong>${entry.final}</strong>점${r.penalty ? `<small>${base}점에서 금지어 ${r.penalty}점 감점</small>` : ''}`;
   app.querySelectorAll<HTMLButtonElement>('[data-star]').forEach((b) => {
     b.classList.toggle('on', Number(b.dataset.star) <= (entry.stars ?? 0));
@@ -610,14 +624,14 @@ function patchResult(v: GameView, r: ResultView): void {
   const unrated = rated < r.entries.length;
   $<HTMLButtonElement>('[data-next]')!.disabled = mine || unrated;
   const waiting = others(v).filter((p) => !p.ready && (p.online || v.players.length < 3)).map((p) => nameOf(v, p.seat));
-  $('[data-ready]')!.textContent = unrated ? (r.entries.length > 1 ? `모든 그림에 별점을 주면 넘어갈 수 있어요 (${rated}/${r.entries.length})` : '별점을 고르면 넘어갈 수 있어요') : mine ? `${waiting.join(', ')} 기다리는 중` : v.players.length > 2 ? (v.players.some((p) => p.ready) ? `${v.players.filter((p) => p.ready).length}명이 준비됐어요` : '') : waiting.length ? '' : '상대는 준비됐어요';
+  $('[data-ready]')!.textContent = unrated ? (r.entries.length > 1 ? `모든 그림에 별점을 주면 넘어갈 수 있어요 (${rated}/${r.entries.length})` : '별점을 고르면 넘어갈 수 있어요') : mine ? `${waiting.join(', ')} 기다리는 중` : v.players.length > 2 ? (v.players.some((p) => p.ready) ? `${v.players.filter((p) => p.ready).length}명이 준비됐어요` : '') : waiting.length || v.solo ? '' : '상대는 준비됐어요';
 }
 
 const scoreLabel = (entry: EntryView) => `${entry.stars ? `별 ${entry.stars}개, ` : ''}${finalOf(entry)}점`;
 
 function finale(average: number, players: number): string {
-  if (average >= 90) return players > 2 ? '눈을 나눠 낀 게 분명한 사람들' : '눈을 바꿔 낀 게 분명한 두 사람';
-  if (average >= 70) return '말이 꽤 잘 통하는 화실';
+  if (average >= 90) return players < 2 ? '눈으로 사진을 찍는 게 분명한 사람' : players > 2 ? '눈을 나눠 낀 게 분명한 사람들' : '눈을 바꿔 낀 게 분명한 두 사람';
+  if (average >= 70) return players < 2 ? '기억이 꽤 또렷한 화실' : '말이 꽤 잘 통하는 화실';
   if (average >= 45) return '원작보다 재미있어진 전시회';
   return '아무도 못 말리는 새로운 화풍';
 }
