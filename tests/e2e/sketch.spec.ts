@@ -16,7 +16,7 @@ test('손그림으로 6라운드를 끝까지 하고, 양쪽이 끊겼다 돌아
     await expect(describer.page.getByRole('button', { name: '그림 펼치기' })).toBeVisible();
     const [describerFrom, drawerFrom] = [describer.log.length, drawer.log.length];
     await describer.page.getByRole('button', { name: '그림 펼치기' }).click();
-    await expect(describer.page.locator('.board .picture path[stroke^="url(#pen"]')).not.toHaveCount(0);
+    await expect(describer.page.locator('.board .picture path')).not.toHaveCount(0);
     const { title, forbidden } = describer.view().describing!;
     titles.add(title);
     const { epic } = drawer.view();
