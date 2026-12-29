@@ -80,6 +80,7 @@ npm run test:e2e
 | `src/game/sketches.ts`, `sketches-more.ts` | 손그림 원본과 금지어 |
 | `src/client/style.css` | 폰 화면. 모든 화면의 기준 |
 | `src/client/wide.css` | 태블릿, 노트북, 데스크톱 배치. 가로 700px, 세로 500px 이상에서만 적용되어 폰에는 영향이 없음 |
+| `src/client/desk.ts` | 넓은 화면의 배경. 색연필로 그린 책상과 미술 도구 |
 | `src/game/` | 그림 생성, 채점, 진행 규칙, 자리별로 보낼 정보 |
 | `src/worker/` | 방(Durable Object), 재접속, 타이머 |
 | `src/client/` | 화면 |

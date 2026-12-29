@@ -13,6 +13,7 @@ import { Editor } from './editor';
 import { galleryImage, saveImage } from './gallery';
 import { connect, currentRoom, forgetCurrent, forgetLast, lastRoom, remember, rememberPicture, type Link } from './net';
 import type { Pad } from './pad';
+import { desk } from './desk';
 import { paint, penDefs } from './pens';
 import { inkDefs, picture, ring, sketchPicture } from './render';
 import { Sketch } from './sketch';
@@ -23,6 +24,7 @@ const notice = $('#notice')!;
 const sheet = $('#sheet')!;
 const toastBox = $('#toast')!;
 $('#ink')!.innerHTML = `${inkDefs()}<defs>${penDefs()}</defs>`;
+desk();
 
 let link: Link | null = null;
 let view: GameView | null = null;

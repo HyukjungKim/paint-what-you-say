@@ -34,6 +34,8 @@ for (const [name, width, height] of SCREENS)
     const phone = await open(browser, 390, 780);
     const wide = await open(browser, width, height);
     await setup(phone, wide);
+    await expect(wide.page.locator('#desk .prop')).toHaveCount(8);
+    await expect(phone.page.locator('#desk')).toHaveCount(0);
 
     // 폰이 설명하고 큰 화면이 만든다.
     await phone.page.getByRole('button', { name: '그림 펼치기' }).click();
@@ -95,6 +97,7 @@ test('넓은 화면용 규칙은 폰에 적용되지 않는다', async ({ browse
     const rules = await page.evaluate(() => [...document.styleSheets].flatMap((s) => [...s.cssRules]).filter((r): r is CSSMediaRule => r instanceof CSSMediaRule && /700px/.test(r.media.mediaText) && /min-width|width >=/.test(r.media.mediaText)).map((r) => matchMedia(r.media.mediaText).matches));
     expect(rules.length).toBeGreaterThanOrEqual(4);
     expect(rules).not.toContain(true);
+    await expect(page.locator('#desk')).toHaveCount(0);
     await page.context().close();
   }
 });

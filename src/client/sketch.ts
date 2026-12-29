@@ -1,5 +1,6 @@
 import { ERASER, INK_LIMIT, PENS, WIDTHS, countPoints, type Stroke } from '../shared/ink';
 import { H, W } from '../shared/shapes';
+import { WIDE } from './desk';
 import { icon } from './icons';
 import type { Pad, Send } from './pad';
 import { drawStroke, paint } from './pens';
@@ -8,8 +9,6 @@ import { guides } from './render';
 /** 한 메시지에 담는 점의 수 */
 const CHUNK = 3_000;
 const STEP = 5;
-/** 넓은 화면에서는 도화지가 커지므로 더 촘촘하게 그린다. wide.css의 조건과 같다. */
-const WIDE = '(min-width: 700px) and (min-height: 500px)';
 
 const clamp = (v: number, max: number) => Math.round(Math.max(0, Math.min(max, v)));
 
@@ -32,6 +31,7 @@ export class Sketch implements Pad {
     this.same = this.there = strokes.length;
     this.points = countPoints(strokes);
     this.el.className = 'editor sketch';
+    // 넓은 화면에서는 도화지가 커지므로 더 촘촘하게 그린다.
     const fine = matchMedia(WIDE).matches ? 2 : 1;
     this.el.innerHTML = `
       <div class="board"><div class="paper"><svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${guides}</svg><canvas width="${W * fine}" height="${H * fine}" role="img" aria-label="내 도화지"></canvas></div></div>
