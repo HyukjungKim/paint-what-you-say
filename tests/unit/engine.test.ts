@@ -10,7 +10,7 @@ let seed = 1;
 const run = (game: Game, seat: number, action: Action, now = 0) => act(game, seat, both, action, now, seed++);
 const start = (timed = false) => {
   const game = newGame();
-  run(game, 0, { t: 'settings', settings: { level: 'normal', timed } });
+  run(game, 0, { t: 'settings', settings: { mode: 'pieces', level: 'normal', timed } });
   expect(run(game, 0, { t: 'start' })).toBe(true);
   return game;
 };
@@ -42,7 +42,7 @@ describe('진행', () => {
   it('방장만 설정을 바꾸고 시작한다', () => {
     const game = newGame();
     expect(run(game, 1, { t: 'start' })).toBe(false);
-    expect(run(game, 1, { t: 'settings', settings: { level: 'hard', timed: true } })).toBe(false);
+    expect(run(game, 1, { t: 'settings', settings: { mode: 'pieces', level: 'hard', timed: true } })).toBe(false);
     expect(act(game, 0, [true, false], { t: 'start' }, 0, 1)).toBe(false);
   });
 

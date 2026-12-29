@@ -1,9 +1,11 @@
-import { CLOCK, FORBIDDEN, LEVELS, MAX_PIECES, MIN_PLAYERS, ROUNDS } from '../shared/config';
+import { CLOCK, FORBIDDEN, LEVELS, MAX_PIECES, MIN_PLAYERS, MODES, ROUNDS, STARS } from '../shared/config';
+import { INK_LIMIT, countPoints, parseStrokes, type Stroke } from '../shared/ink';
 import type { Action, Phase, Scored, Settings } from '../shared/protocol';
 import { parsePieces, type Piece } from '../shared/shapes';
 import { generatePicture, type Picture } from './generate';
 import { makeRng } from './rng';
 import { scoreDrawing } from './score';
+import { pickSketch } from './sketches';
 
 export interface Hit {
   word: string;
@@ -18,6 +20,10 @@ export interface Round {
   opened: boolean;
   /** 자리 번호별 그림 */
   drawings: Record<number, Piece[]>;
+  /** 자리 번호별 손그림 */
+  inks: Record<number, Stroke[]>;
+  /** 자리 번호별 별점 */
+  stars: Record<number, number>;
   hits: Hit[];
   scored: Record<number, Scored>;
 }
@@ -45,7 +51,7 @@ export interface Game {
 
 export const newGame = (): Game => ({
   phase: 'lobby',
-  settings: { level: 'easy', timed: false },
+  settings: { mode: 'pieces', level: 'easy', timed: false },
   first: 0,
   rounds: [],
   clock: null,
@@ -55,18 +61,19 @@ export const newGame = (): Game => ({
 });
 
 export const current = (game: Game): Round => game.rounds[game.rounds.length - 1];
-const drawersOf = (game: Game, players: number) => Array.from({ length: players }, (_, i) => i).filter((i) => i !== current(game).describer);
+export const drawersOf = (round: Round, players: number) => Array.from({ length: players }, (_, i) => i).filter((i) => i !== round.describer);
 
 /** 같은 그림이 두 번 적히지 않게 하고, 최근 것을 뒤에 둔다. */
 export function remember(game: Game, keys: readonly string[]): void {
-  game.recent = [...game.recent.filter((k) => !keys.includes(k)), ...keys].slice(-60);
+  game.recent = [...game.recent.filter((k) => !keys.includes(k)), ...keys].slice(-80);
 }
 
 function startRound(game: Game, players: number, seed: number): void {
-  const picture = generatePicture(makeRng(seed), game.settings.level, game.recent);
+  const { mode, level } = game.settings;
+  const picture = mode === 'sketch' ? pickSketch(makeRng(seed), game.recent) : generatePicture(makeRng(seed), level, game.recent);
   remember(game, [picture.key]);
   const describer = (game.first + game.rounds.length) % players;
-  game.rounds.push({ picture, describer, opened: false, drawings: {}, hits: [], scored: {} });
+  game.rounds.push({ picture, describer, opened: false, drawings: {}, inks: {}, stars: {}, hits: [], scored: {} });
   game.phase = 'draw';
   game.done = [];
   game.ready = [];
@@ -75,8 +82,11 @@ function startRound(game: Game, players: number, seed: number): void {
 
 function reveal(game: Game, players: number): void {
   const round = current(game);
-  for (const seat of drawersOf(game, players)) {
+  for (const seat of drawersOf(round, players)) {
     round.drawings[seat] ??= [];
+    round.inks[seat] ??= [];
+    // 손그림은 자동으로 채점하지 않고 함께 별점을 고른다.
+    if (game.settings.mode === 'sketch') continue;
     round.scored[seat] = scoreDrawing(round.picture.pieces, round.drawings[seat]);
   }
   game.phase = 'result';
@@ -88,9 +98,9 @@ function reveal(game: Game, players: number): void {
 export function act(game: Game, seat: number, online: boolean[], action: Action, now: number, seed: number): boolean {
   const players = online.length;
   if (action.t === 'settings') {
-    const { level, timed } = action.settings ?? {};
-    if (game.phase !== 'lobby' || seat !== 0 || !Object.hasOwn(LEVELS, level)) return false;
-    game.settings = { level, timed: timed === true };
+    const { mode, level, timed } = action.settings ?? {};
+    if (game.phase !== 'lobby' || seat !== 0 || !Object.hasOwn(LEVELS, level) || !Object.hasOwn(MODES, mode)) return false;
+    game.settings = { mode, level, timed: timed === true };
     return true;
   }
   if (action.t === 'start') {
@@ -116,8 +126,18 @@ export function act(game: Game, seat: number, online: boolean[], action: Action,
   }
   // 늦게 도착한 지난 라운드의 메시지는 버린다.
   if (action.round !== game.rounds.length - 1) return false;
+  if (action.t === 'star') {
+    const { stars } = action;
+    if (game.phase !== 'result' || game.settings.mode !== 'sketch' || !drawersOf(round, players).includes(action.seat)) return false;
+    if (!Number.isInteger(stars) || stars < 1 || stars > STARS.max || round.stars[action.seat] === stars) return false;
+    round.stars[action.seat] = stars;
+    // 별점이 바뀌면 이미 넘어가려던 사람도 다시 확인한다.
+    game.ready = [];
+    return true;
+  }
   if (action.t === 'next') {
     if (game.phase !== 'result' || game.ready.includes(seat)) return false;
+    if (game.settings.mode === 'sketch' && drawersOf(round, players).some((s) => !round.stars[s])) return false;
     game.ready.push(seat);
     if (game.ready.length < players) return true;
     if (game.rounds.length < ROUNDS) startRound(game, players, seed);
@@ -129,14 +149,25 @@ export function act(game: Game, seat: number, online: boolean[], action: Action,
   switch (action.t) {
     case 'draw': {
       const pieces = parsePieces(action.pieces, MAX_PIECES);
-      if (!pieces || game.done.includes(seat)) return false;
+      if (!pieces || game.settings.mode !== 'pieces' || game.done.includes(seat)) return false;
       round.drawings[seat] = pieces;
+      return true;
+    }
+    case 'ink': {
+      const { from } = action;
+      const strokes = parseStrokes(action.strokes);
+      const before = round.inks[seat] ?? [];
+      if (!strokes || game.settings.mode !== 'sketch' || game.done.includes(seat)) return false;
+      if (!Number.isInteger(from) || from < 0 || from > before.length) return false;
+      const after = [...before.slice(0, from), ...strokes];
+      if (after.length > INK_LIMIT.strokes || countPoints(after) > INK_LIMIT.points) return false;
+      round.inks[seat] = after;
       return true;
     }
     case 'done': {
       game.done = game.done.filter((s) => s !== seat);
       if (action.done === true) game.done.push(seat);
-      if (drawersOf(game, players).every((s) => game.done.includes(s))) reveal(game, players);
+      if (drawersOf(round, players).every((s) => game.done.includes(s))) reveal(game, players);
       return true;
     }
     case 'tap': {
@@ -168,7 +199,7 @@ export function tick(game: Game, online: boolean[], now: number): void {
     clock.endsAt += CLOCK.lastMs;
   }
   const round = current(game);
-  const running = round.opened && online[round.describer] && drawersOf(game, online.length).some((s) => online[s] && !game.done.includes(s));
+  const running = round.opened && online[round.describer] && drawersOf(round, online.length).some((s) => online[s] && !game.done.includes(s));
   if (running && clock.endsAt === null) clock.endsAt = now + clock.left;
   if (!running && clock.endsAt !== null) {
     clock.left = Math.max(0, clock.endsAt - now);

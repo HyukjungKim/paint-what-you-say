@@ -66,7 +66,7 @@ export function forgetCurrent(): void {
 export function rememberPicture(key: string): void {
   const store = load();
   if (store.recent.at(-1) === key) return;
-  put(() => localStorage, STORE, JSON.stringify({ ...store, recent: [...store.recent.filter((k) => k !== key), key].slice(-30) }));
+  put(() => localStorage, STORE, JSON.stringify({ ...store, recent: [...store.recent.filter((k) => k !== key), key].slice(-60) }));
 }
 
 export function forgetLast(): void {

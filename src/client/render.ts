@@ -60,5 +60,9 @@ export function ring(piece: Piece): string {
   return `<g class="ring" fill="none" stroke-linejoin="round"><path d="${d}" stroke="#fff" stroke-width="18"/><path d="${d}" stroke="#d6332a" stroke-width="9"/></g>`;
 }
 
+/** 손그림 원본. 내용은 서버가 보내 준 우리 그림이다. */
+export const sketchPicture = (svg: string, { label = '', grid = false } = {}) =>
+  `<svg class="picture" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${grid ? guides : ''}${svg}</svg>`;
+
 export const picture = (pieces: Piece[], { extra = '', label = '', grid = false } = {}) =>
   `<svg class="picture" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${grid ? guides : ''}${piecesSvg(pieces)}${extra}</svg>`;

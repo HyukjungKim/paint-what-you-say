@@ -1,18 +1,30 @@
 import { H, W, type Piece } from '../shared/shapes';
+import type { Stroke } from '../shared/ink';
+import { paint, penDefs } from './pens';
 import { inkDefs, piecesSvg } from './render';
 
 export interface Exhibit {
   title: string;
-  score: number;
-  source: Piece[];
-  pieces: Piece[];
+  /** 제목 뒤에 붙는 점수 */
+  label: string;
+  /** 조각이거나 손그림 원본의 SVG */
+  source: Piece[] | string;
+  art: Piece[] | Stroke[];
+  sketch: boolean;
 }
 
 const PAPER = '#fbfcfa';
 const INK = '#2c3a47';
 
-function load(pieces: Piece[], width: number): Promise<HTMLImageElement> {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${(width * H) / W}" viewBox="0 0 ${W} ${H}">${inkDefs('g')}${piecesSvg(pieces, 'g')}</svg>`;
+function ink(strokes: Stroke[]): HTMLCanvasElement {
+  const canvas = Object.assign(document.createElement('canvas'), { width: W, height: H });
+  paint(canvas, strokes);
+  return canvas;
+}
+
+function load(source: Piece[] | string, width: number): Promise<HTMLImageElement> {
+  const body = typeof source === 'string' ? `<defs>${penDefs()}</defs>${source}` : inkDefs('g') + piecesSvg(source, 'g');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${(width * H) / W}" viewBox="0 0 ${W} ${H}">${body}</svg>`;
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -40,7 +52,7 @@ export async function galleryImage(exhibits: Exhibit[], headline: string, averag
   canvas.width = cw;
   canvas.height = 300 + rowHeight * Math.ceil(exhibits.length / 2) + 40;
   const ctx = canvas.getContext('2d')!;
-  const text = ['말로 그리는 그림', headline, `평균 ${average}점`, ...exhibits.map((e) => `${e.title}${e.score}점`)].join('');
+  const text = ['말로 그리는 그림', headline, `평균 ${average}점`, ...exhibits.map((e) => `${e.title}(${e.label})`)].join('');
   await document.fonts.load('700 40px Gaegu', text);
 
   ctx.fillStyle = '#cfdcdd';
@@ -68,7 +80,7 @@ export async function galleryImage(exhibits: Exhibit[], headline: string, averag
     ctx.restore();
     ctx.fillStyle = PAPER;
     ctx.fillRect(x + pad, y + pad, art, artHeight);
-    ctx.drawImage(await load(e.pieces, art * 2), x + pad, y + pad, art, artHeight);
+    ctx.drawImage(e.sketch ? ink(e.art as Stroke[]) : await load(e.art as Piece[], art * 2), x + pad, y + pad, art, artHeight);
 
     // 원본은 액자 모서리에 작게 붙인다.
     const [mw, mh] = [116, 145];
@@ -86,8 +98,8 @@ export async function galleryImage(exhibits: Exhibit[], headline: string, averag
     ctx.fillStyle = INK;
     ctx.textAlign = 'left';
     ctx.font = '700 36px Gaegu';
-    const caption = lines(ctx, `${e.title} (${e.score}점)`, frame - 10);
-    caption.slice(0, 2).forEach((line, n) => ctx.fillText(line, x + 4, y + artHeight + pad * 2 + 62 + n * 42, frame));
+    const caption = lines(ctx, `${e.title} (${e.label})`, frame - 10);
+    caption.slice(0, 3).forEach((line, n) => ctx.fillText(line, x + 4, y + artHeight + pad * 2 + 62 + n * 42, frame));
     ctx.textAlign = 'center';
   }
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('빈 이미지'))), 'image/png'));

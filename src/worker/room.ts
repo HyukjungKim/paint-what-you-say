@@ -1,8 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
-import { act, newGame, remember, tick, type Game } from '../game/engine';
-import { viewFor } from '../game/view';
+import { act, current, newGame, remember, tick, type Game } from '../game/engine';
+import { inksFor, viewFor } from '../game/view';
 import { CHARACTERS } from '../shared/characters';
 import { MAX_PLAYERS, NETWORK } from '../shared/config';
+import type { Stroke } from '../shared/ink';
 import { CLOSE_REFUSED, CLOSE_REPLACED, PING, PONG, type ClientMessage, type RefuseReason, type ServerMessage } from '../shared/protocol';
 import type { Env } from './index';
 
@@ -23,6 +24,8 @@ interface Tag {
   token: string | null;
   waiting: boolean;
   since: number;
+  /** 어느 장면의 손그림까지 보냈는지 */
+  ink?: string;
 }
 
 const random = () => crypto.getRandomValues(new Uint32Array(1))[0];
@@ -35,6 +38,7 @@ export class Room extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
     ctx.blockConcurrencyWhile(async () => {
       this.saved = (await ctx.storage.get<Saved>('room')) ?? null;
+      if (this.saved) await this.restore(this.saved.game);
     });
   }
 
@@ -55,7 +59,7 @@ export class Room extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    if (typeof raw !== 'string' || raw.length > 6000) return;
+    if (typeof raw !== 'string' || raw.length > 60_000) return;
     let message: ClientMessage;
     try {
       message = JSON.parse(raw);
@@ -78,10 +82,16 @@ export class Room extends DurableObject<Env> {
     const changed = act(game, seat, online, message, Date.now(), random());
     this.saved.touchedAt = Date.now();
     // 그림 조각을 옮기는 동안에는 저장만 하고 아무에게도 알리지 않는다.
-    if (message.t === 'draw' && game.phase === 'draw') {
-      if (changed) await this.save();
+    if ((message.t === 'draw' || message.t === 'ink') && game.phase === 'draw') {
+      if (changed) return this.save(message.t === 'ink' ? seat : undefined);
+      // 서버에 없는 획 뒤에 이어 그리려 했으면, 서버의 그림을 다시 보내 맞추게 한다.
+      if (message.t === 'ink' && message.from > (current(game).inks[seat]?.length ?? 0)) {
+        this.tag(ws, { ...this.tagOf(ws), ink: undefined });
+        await this.sync();
+      }
       return;
     }
+    if (changed && (message.t === 'start' || message.t === 'again')) await this.dropInks();
     await this.sync();
   }
 
@@ -118,7 +128,7 @@ export class Room extends DurableObject<Env> {
     if (!this.saved) return this.refuse(ws, 'missing');
     const { seats, game } = this.saved;
     if (this.seatOf(ws) >= 0 || this.tagOf(ws).waiting) return;
-    if (game.phase === 'lobby' && Array.isArray(recent)) remember(game, recent.filter((k) => typeof k === 'string' && k.length < 40).slice(-30));
+    if (game.phase === 'lobby' && Array.isArray(recent)) remember(game, recent.filter((k) => typeof k === 'string' && k.length < 40).slice(-60));
     let seat = seats.find((s) => s.token === token);
     if (!seat && game.phase === 'lobby' && seats.length < MAX_PLAYERS) seat = this.addSeat();
     if (seat) return this.sit(ws, seat);
@@ -206,6 +216,7 @@ export class Room extends DurableObject<Env> {
     await this.save();
     if (!this.saved) return;
 
+    const { game } = this.saved;
     const sockets = this.ctx.getWebSockets();
     const presence = {
       code: this.saved.code,
@@ -215,17 +226,45 @@ export class Room extends DurableObject<Env> {
     };
     for (const ws of sockets) {
       const seat = this.seatOf(ws);
-      if (seat >= 0) this.send(ws, { t: 'view', view: viewFor(this.saved.game, seat, presence, now) });
+      if (seat < 0) continue;
+      const scene = `${game.phase}:${game.rounds.length}`;
+      if (this.tagOf(ws).ink !== scene) {
+        for (const ink of inksFor(game, seat)) this.send(ws, { t: 'ink', ...ink });
+        this.tag(ws, { ...this.tagOf(ws), ink: scene });
+      }
+      this.send(ws, { t: 'view', view: viewFor(game, seat, presence, now) });
     }
   }
 
-  private async save(): Promise<void> {
+  /** 손그림은 방 정보와 따로 저장한다. 한 값의 크기에 제한이 있고, 획마다 전부 다시 쓰지 않기 위해서다. */
+  private async save(inkSeat?: number): Promise<void> {
     const { game, touchedAt } = this.saved!;
-    await this.ctx.storage.put('room', this.saved!);
+    const rounds = game.rounds.map((round) => ({ ...round, inks: {} }));
+    const writes = [this.ctx.storage.put('room', { ...this.saved!, game: { ...game, rounds } })];
+    if (inkSeat !== undefined) writes.push(this.ctx.storage.put(`ink:${rounds.length - 1}:${inkSeat}`, current(game).inks[inkSeat]));
+    await Promise.all(writes);
     // 3분 모드에서는 시간 초과와 끊김을 짧은 간격으로 확인한다.
     const watching = game.phase === 'draw' && game.clock && this.ctx.getWebSockets().length > 0;
     const next = watching ? Math.min(game.clock!.endsAt ?? Infinity, Date.now() + NETWORK.watchMs) : touchedAt + NETWORK.roomIdleMs;
     await this.ctx.storage.setAlarm(next);
+  }
+
+  private async restore(game: Game): Promise<void> {
+    // 손그림이 생기기 전에 만든 방도 이어서 할 수 있게 한다.
+    game.settings.mode ??= 'pieces';
+    for (const round of game.rounds) {
+      round.inks = {};
+      round.stars ??= {};
+    }
+    for (const [key, strokes] of await this.ctx.storage.list<Stroke[]>({ prefix: 'ink:' })) {
+      const [, round, seat] = key.split(':').map(Number);
+      if (game.rounds[round]) game.rounds[round].inks[seat] = strokes;
+    }
+  }
+
+  private async dropInks(): Promise<void> {
+    const keys = [...(await this.ctx.storage.list({ prefix: 'ink:' })).keys()];
+    for (let i = 0; i < keys.length; i += 128) await this.ctx.storage.delete(keys.slice(i, i + 128));
   }
 
   private send(ws: WebSocket, message: ServerMessage): void {

@@ -1,9 +1,11 @@
-import type { Level } from './config';
+import type { Level, Mode } from './config';
+import type { Stroke } from './ink';
 import type { Piece } from './shapes';
 
 export type Phase = 'lobby' | 'draw' | 'result' | 'gallery';
 
 export interface Settings {
+  mode: Mode;
   level: Level;
   timed: boolean;
 }
@@ -49,6 +51,8 @@ export interface ClockView {
 export interface DescriberView {
   title: string;
   pieces: Piece[];
+  /** 손그림 원본 */
+  svg?: string;
   forbidden: string[];
 }
 
@@ -62,8 +66,12 @@ export interface DrawerView {
 export interface EntryView {
   seat: number;
   pieces: Piece[];
-  scored: Scored;
-  final: number;
+  /** 조각 배치의 자동 채점 */
+  scored: Scored | null;
+  /** 손그림에서 함께 고른 별점 */
+  stars: number | null;
+  /** 금지어 감점까지 반영한 점수. 별점을 고르기 전에는 없다. */
+  final: number | null;
 }
 
 export interface ResultView {
@@ -71,6 +79,7 @@ export interface ResultView {
   title: string;
   describer: number;
   source: Piece[];
+  svg?: string;
   forbidden: string[];
   /** 실제로 말한 금지어와 횟수 */
   said: { word: string; count: number }[];
@@ -102,6 +111,9 @@ export type Action =
   | { t: 'start' }
   | { t: 'open' }
   | { t: 'draw'; round: number; pieces: Piece[] }
+  /** 앞의 from획은 그대로 두고 그 뒤를 strokes로 바꾼다. 되돌리기도 이것으로 보낸다. */
+  | { t: 'ink'; round: number; from: number; strokes: Stroke[] }
+  | { t: 'star'; round: number; seat: number; stars: number }
   | { t: 'done'; round: number; done: boolean }
   | { t: 'tap'; round: number; word: string }
   | { t: 'untap'; round: number }
@@ -118,6 +130,8 @@ export type RefuseReason = 'missing' | 'full' | 'denied';
 
 export type ServerMessage =
   | { t: 'joined'; token: string }
+  /** 손그림은 커서 화면 정보와 따로, 필요할 때 한 번만 보낸다. */
+  | { t: 'ink'; round: number; seat: number; strokes: Stroke[] }
   | { t: 'view'; view: GameView }
   | { t: 'waiting' }
   | { t: 'refused'; reason: RefuseReason };

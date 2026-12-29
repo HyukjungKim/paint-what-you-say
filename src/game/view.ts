@@ -1,8 +1,9 @@
-import { FORBIDDEN } from '../shared/config';
+import { FORBIDDEN, STARS } from '../shared/config';
 import type { GameView, ResultView } from '../shared/protocol';
-import { current, type Game, type Round } from './engine';
+import type { Stroke } from '../shared/ink';
+import { current, drawersOf, type Game, type Round } from './engine';
 
-function resultOf(round: Round): ResultView {
+function resultOf(round: Round, players: number): ResultView {
   const said = round.picture.forbidden
     .map((word) => ({ word, count: round.hits.filter((h) => h.word === word).length }))
     .filter(({ count }) => count > 0);
@@ -12,15 +13,16 @@ function resultOf(round: Round): ResultView {
     title: round.picture.title,
     describer: round.describer,
     source: round.picture.pieces,
+    svg: round.picture.svg,
     forbidden: round.picture.forbidden,
     said,
     penalty,
-    entries: Object.entries(round.scored).map(([seat, scored]) => ({
-      seat: Number(seat),
-      pieces: round.drawings[Number(seat)],
-      scored,
-      final: Math.max(0, scored.score - penalty),
-    })),
+    entries: drawersOf(round, players).map((seat) => {
+      const scored = round.scored[seat] ?? null;
+      const stars = round.stars[seat] ?? null;
+      const base = scored?.score ?? (stars && stars * STARS.worth);
+      return { seat, pieces: round.drawings[seat] ?? [], scored, stars, final: base === null ? null : Math.max(0, base - penalty) };
+    }),
   };
 }
 
@@ -34,6 +36,7 @@ export interface Presence {
 /** 그 자리에서 봐도 되는 것만 골라 담는다. 원본은 결과가 나오기 전까지 설명하는 사람에게만 간다. */
 export function viewFor(game: Game, seat: number, presence: Presence, now: number): GameView {
   const round = game.rounds.length ? current(game) : null;
+  const players = presence.characters.length;
   const view: GameView = {
     code: presence.code,
     seat,
@@ -57,13 +60,22 @@ export function viewFor(game: Game, seat: number, presence: Presence, now: numbe
       view.clock = { stage, remainingMs: endsAt === null ? left : Math.max(0, endsAt - now), running: endsAt !== null };
     }
     if (seat === round.describer) {
-      const { title, pieces, forbidden } = round.picture;
-      view.describing = { title, pieces, forbidden };
+      const { title, pieces, svg, forbidden } = round.picture;
+      view.describing = { title, pieces, svg, forbidden };
     } else {
       view.drawing = { words: round.picture.words, pieces: round.drawings[seat] ?? [], taps: round.hits.filter((h) => h.by === seat).length };
     }
   }
-  if (game.phase === 'result') view.result = resultOf(round);
-  if (game.phase === 'gallery') view.gallery = game.rounds.map(resultOf);
+  if (game.phase === 'result') view.result = resultOf(round, players);
+  if (game.phase === 'gallery') view.gallery = game.rounds.map((r) => resultOf(r, players));
   return view;
+}
+
+/** 그 자리에서 봐도 되는 손그림. 결과가 나오기 전에는 자기 것만 보인다. */
+export function inksFor(game: Game, seat: number): { round: number; seat: number; strokes: Stroke[] }[] {
+  if (game.settings.mode !== 'sketch' || !game.rounds.length) return [];
+  const last = game.rounds.length - 1;
+  if (game.phase === 'draw') return seat === current(game).describer ? [] : [{ round: last, seat, strokes: current(game).inks[seat] ?? [] }];
+  const open = game.phase === 'result' ? [last] : game.phase === 'gallery' ? game.rounds.map((_, i) => i) : [];
+  return open.flatMap((round) => Object.entries(game.rounds[round].inks).map(([s, strokes]) => ({ round, seat: Number(s), strokes })));
 }

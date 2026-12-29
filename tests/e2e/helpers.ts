@@ -55,7 +55,7 @@ export async function place(page: Page, piece: Piece): Promise<void> {
   for (let i = 0; i < (left ? 360 - piece.rot : piece.rot) / 15; i++) await page.locator(`[data-tool=${left ? 'left' : 'right'}]`).click();
 }
 
-export async function setup(host: Player, guest: Player, options: { level?: string; timed?: boolean } = {}): Promise<string> {
+export async function setup(host: Player, guest: Player, options: { mode?: string; level?: string; timed?: boolean } = {}): Promise<string> {
   await host.page.goto('/');
   await host.page.getByRole('button', { name: '방 만들기' }).click();
   const code = (await host.page.locator('[data-code]').textContent({ timeout: 10_000 }))!;
@@ -63,14 +63,30 @@ export async function setup(host: Player, guest: Player, options: { level?: stri
   await guest.page.locator('#code').fill(code);
   await guest.page.getByRole('button', { name: '들어가기' }).click();
   await expect(host.page.locator('[data-people] li:not(.empty)')).toHaveCount(2);
+  if (options.mode) await host.page.locator(`label:has([value=${options.mode}])`).click();
   if (options.level) await host.page.locator(`label:has([value=${options.level}])`).click();
   if (options.timed) await host.page.locator('.switch').click();
   await expect(guest.page.locator(`[value=${options.level ?? 'easy'}]`)).toBeChecked();
+  await expect(guest.page.locator(`[value=${options.mode ?? 'pieces'}]`)).toBeChecked();
   await host.page.getByRole('button', { name: '시작하기' }).click();
   return code;
 }
 
 export const reveal = async (page: Page) => {
-  await page.getByRole('button', { name: '다 만들었어요' }).click();
+  await page.getByRole('button', { name: /^다 (만들|그렸)/ }).click();
   await page.getByRole('button', { name: '공개하기' }).click();
 };
+
+/** 도화지 좌표를 따라 마우스로 한 획을 긋는다. */
+export async function stroke(page: Page, points: [number, number][]): Promise<void> {
+  const box = (await page.locator('.sketch canvas').boundingBox())!;
+  const at = ([x, y]: [number, number]) => [box.x + (x / 800) * box.width, box.y + (y / 1000) * box.height] as const;
+  await page.mouse.move(...at(points[0]));
+  await page.mouse.down();
+  for (const p of points.slice(1)) await page.mouse.move(...at(p), { steps: 6 });
+  await page.mouse.up();
+}
+
+/** 도화지의 한 점에 색이 묻어 있는지 */
+export const inked = (page: Page, selector: string, x: number, y: number) =>
+  page.locator(selector).first().evaluate((c, [px, py]) => (c as HTMLCanvasElement).getContext('2d')!.getImageData(px, py, 1, 1).data[3] > 100, [x, y]);

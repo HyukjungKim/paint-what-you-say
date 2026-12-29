@@ -8,6 +8,8 @@ export interface Picture {
   key: string;
   title: string;
   pieces: Piece[];
+  /** 손그림 원본. 조각 배치에는 없다. */
+  svg?: string;
   forbidden: string[];
   /** 진짜와 가짜를 섞은 낱말 */
   words: string[];

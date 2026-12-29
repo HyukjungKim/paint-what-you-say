@@ -1,3 +1,3 @@
 import { checkPictures } from './pictures';
 
-checkPictures('normal');
+checkPictures('hard', 4, 4);

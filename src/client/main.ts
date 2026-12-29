@@ -4,28 +4,33 @@ import '@fontsource/gowun-dodum/korean-400.css';
 import '@fontsource/gowun-dodum/latin-400.css';
 import './style.css';
 import { CHARACTERS } from '../shared/characters';
-import { LEVELS, MIN_PLAYERS, ROUNDS, type Level } from '../shared/config';
-import type { ClientMessage, GameView, RefuseReason, ResultView, ServerMessage } from '../shared/protocol';
+import { FORBIDDEN, LEVELS, MIN_PLAYERS, MODES, ROUNDS, STARS, type Level, type Mode } from '../shared/config';
+import type { Stroke } from '../shared/ink';
+import type { ClientMessage, EntryView, GameView, RefuseReason, ResultView, ServerMessage } from '../shared/protocol';
 import { describe, type Piece } from '../shared/shapes';
 import { Editor } from './editor';
 import { galleryImage, saveImage } from './gallery';
 import { connect, currentRoom, forgetCurrent, forgetLast, lastRoom, remember, rememberPicture, type Link } from './net';
-import { inkDefs, picture, ring } from './render';
+import type { Pad } from './pad';
+import { paint, penDefs } from './pens';
+import { inkDefs, picture, ring, sketchPicture } from './render';
+import { Sketch } from './sketch';
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string, root: Pick<ParentNode, 'querySelector'> = document) => root.querySelector<T>(selector);
 const app = $('#app')!;
 const notice = $('#notice')!;
 const sheet = $('#sheet')!;
 const toastBox = $('#toast')!;
-$('#ink')!.innerHTML = inkDefs();
+$('#ink')!.innerHTML = `${inkDefs()}<defs>${penDefs()}</defs>`;
 
 let link: Link | null = null;
 let view: GameView | null = null;
 let viewAt = 0;
 let connected = false;
 let screen = '';
-let editor: Editor | null = null;
-let unsent = false;
+let pad: Pad | null = null;
+/** 서버에서 받은 손그림. '라운드:자리'로 찾는다. */
+const inks = new Map<string, Stroke[]>();
 let sendTimer = 0;
 /** 공개하기를 눌렀지만 끊겨서 아직 전하지 못한 라운드 */
 let revealing = -1;
@@ -112,7 +117,8 @@ function home(message = ''): void {
   link?.close();
   link = null;
   view = null;
-  editor = null;
+  pad = null;
+  inks.clear();
   screen = 'home';
   notice.hidden = true;
   closeSheet();
@@ -199,8 +205,12 @@ function onMessage(message: ServerMessage): void {
     return;
   }
   if (message.t === 'joined') {
-    // 끊기기 직전에 보낸 그림은 사라졌을 수 있으니 한 번 더 보낸다.
-    if (editor) unsent = true;
+    pad?.resend();
+    return;
+  }
+  if (message.t === 'ink') {
+    inks.set(`${message.round}:${message.seat}`, message.strokes);
+    if (pad instanceof Sketch && view?.phase === 'draw' && view.round === message.round) pad.merge(message.strokes);
     return;
   }
   view = message.view;
@@ -211,19 +221,17 @@ function onMessage(message: ServerMessage): void {
 /* ---------- 그림 보내기 ---------- */
 
 /** 아직 보내지 못한 그림을 보낸다. 끊겨 있으면 다시 이어졌을 때 보낸다. */
-function flush(): void {
+function flush(): boolean {
   clearTimeout(sendTimer);
-  if (!unsent || !editor || view?.phase !== 'draw') return;
-  if (send({ t: 'draw', round: view.round, pieces: editor.pieces })) unsent = false;
+  return !pad || view?.phase !== 'draw' || pad.push(view.round, send);
 }
 function reveal(): void {
-  flush();
+  const sent = flush();
   if (!view || revealing !== view.round) return;
-  if (!unsent && send({ t: 'done', round: view.round, done: true })) revealing = -1;
+  if (sent && send({ t: 'done', round: view.round, done: true })) revealing = -1;
   else toast('다시 이어지면 바로 공개할게요');
 }
 function changed(): void {
-  unsent = true;
   clearTimeout(sendTimer);
   sendTimer = window.setTimeout(flush, 150);
 }
@@ -253,10 +261,7 @@ function render(v: GameView): void {
     screen = key;
     closeSheet();
     toastBox.classList.remove('on');
-    if (!drawing) {
-      editor = null;
-      unsent = false;
-    }
+    if (!drawing) pad = null;
     window.scrollTo(0, 0);
     if (v.phase === 'lobby') mountLobby();
     else if (v.phase === 'result') mountResult(v, v.result!);
@@ -266,7 +271,7 @@ function render(v: GameView): void {
   } else if (drawing) reveal();
   if (v.phase === 'lobby') patchLobby(v);
   if (v.phase === 'draw') patchStatus(v);
-  if (v.phase === 'result') patchNext(v);
+  if (v.phase === 'result') patchResult(v, v.result!);
   showNotice();
   tickClock();
   void keepAwake();
@@ -293,6 +298,9 @@ function mountLobby(): void {
       <header><button type="button" class="quiet" data-exit>나가기</button></header>
       <section class="ticket paper"><p>방 번호</p><strong data-code></strong><button type="button" data-invite>초대 링크 보내기</button></section>
       <ul class="people" data-people></ul>
+      <fieldset class="modes"><legend>놀이 방법</legend>
+        ${(Object.keys(MODES) as Mode[]).map((m) => `<label><input type="radio" name="mode" value="${m}" /><span><b>${MODES[m].label}</b><small>${MODES[m].hint}</small></span></label>`).join('')}
+      </fieldset>
       <fieldset data-level><legend>난이도</legend>
         ${(Object.keys(LEVELS) as Level[]).map((l) => `<label><input type="radio" name="level" value="${l}" /><span><b>${LEVELS[l].label}</b><small>${LEVELS[l].hint}</small></span></label>`).join('')}
       </fieldset>
@@ -311,7 +319,7 @@ function mountLobby(): void {
     input.addEventListener('change', () =>
       send({
         t: 'settings',
-        settings: { level: $<HTMLInputElement>('[name=level]:checked')!.value as Level, timed: $<HTMLInputElement>('[data-timed]')!.checked },
+        settings: { mode: $<HTMLInputElement>('[name=mode]:checked')!.value as Mode, level: $<HTMLInputElement>('[name=level]:checked')!.value as Level, timed: $<HTMLInputElement>('[data-timed]')!.checked },
       }),
     ),
   );
@@ -334,8 +342,9 @@ function patchLobby(v: GameView): void {
   $('[data-people]')!.innerHTML =
     v.players.map((p, i) => `<li class="${p.online ? '' : 'off'}">${badge(p.character, [i === v.seat ? '나' : '', i === 0 ? '방장' : '', p.online ? '' : '연결 끊김'].filter(Boolean).join(', '))}</li>`).join('') +
     (v.players.length < MIN_PLAYERS ? '<li class="empty">친구를 기다리는 중</li>' : '');
-  app.querySelectorAll<HTMLInputElement>('[name=level]').forEach((input) => {
-    input.checked = input.value === v.settings.level;
+  $('[data-level]')!.hidden = v.settings.mode === 'sketch';
+  app.querySelectorAll<HTMLInputElement>('[name=level], [name=mode]').forEach((input) => {
+    input.checked = input.value === v.settings[input.name as 'level' | 'mode'];
     input.disabled = !host;
   });
   const timed = $<HTMLInputElement>('[data-timed]')!;
@@ -351,7 +360,7 @@ const bar = (v: GameView, role: string) =>
   `<header class="bar"><button type="button" class="quiet" data-exit>나가기</button><p><b>${v.round + 1}/${ROUNDS}</b> ${role}</p><time data-clock hidden></time></header>`;
 
 function mountDescriber(v: GameView): void {
-  const { title, pieces, forbidden } = v.describing!;
+  const { title, forbidden } = v.describing!;
   app.className = 'play describer';
   if (!v.opened) {
     app.innerHTML = `${bar(v, '내가 설명할 차례')}
@@ -360,7 +369,7 @@ function mountDescriber(v: GameView): void {
   } else {
     app.innerHTML = `${bar(v, '내가 설명할 차례')}
       <main><h2 class="title">${title}</h2>
-      <div class="paper board">${picture(pieces, { label: `원본 그림: ${title}`, grid: true })}</div>
+      <div class="board"><div class="paper">${original(v.describing!, { label: `원본 그림: ${title}`, grid: true })}</div></div>
       <section class="forbidden"><h3>말하면 안 돼요</h3><ul>${forbidden.map((w) => `<li>${w}</li>`).join('')}</ul></section>
       <p class="status" data-status></p></main>`;
   }
@@ -368,13 +377,15 @@ function mountDescriber(v: GameView): void {
 }
 
 function mountDrawer(v: GameView): void {
+  const sketch = v.settings.mode === 'sketch';
   revealing = -1;
   app.className = 'play drawer';
-  app.innerHTML = `${bar(v, '듣고 똑같이 만들기')}<main></main>
-    <footer><button type="button" class="alarm" data-words>금지어 들었어요</button><button type="button" class="primary" data-done>다 만들었어요</button></footer>`;
-  unsent = false;
-  editor = new Editor(v.drawing!.pieces, changed);
-  $('main')!.appendChild(editor.el);
+  app.innerHTML = `${bar(v, sketch ? '듣고 똑같이 그리기' : '듣고 똑같이 만들기')}<main></main>
+    <footer><button type="button" class="alarm" data-words>금지어 들었어요</button><button type="button" class="primary" data-done>${sketch ? '다 그렸어요' : '다 만들었어요'}</button></footer>`;
+  pad = sketch
+    ? new Sketch(inks.get(`${v.round}:${v.seat}`) ?? [], changed, () => toast('도화지가 꽉 찼어요. 되돌리기로 자리를 만들어 주세요'))
+    : new Editor(v.drawing!.pieces, changed);
+  $('main')!.appendChild(pad.el);
   $('[data-exit]')!.addEventListener('click', leave);
   $('[data-words]')!.addEventListener('click', () => {
     const { words } = view!.drawing!;
@@ -395,7 +406,7 @@ function mountDrawer(v: GameView): void {
     );
   });
   $('[data-done]')!.addEventListener('click', () => {
-    openSheet(`<h2>원본을 공개할까요?</h2><p>${editor!.pieces.length ? '공개하면 더 고칠 수 없어요.' : '아직 도화지가 비어 있어요. 이대로면 0점이에요.'}</p><div class="row"><button type="button" data-close>더 만들기</button><button type="button" class="primary" data-reveal>공개하기</button></div>`);
+    openSheet(`<h2>원본을 공개할까요?</h2><p>${pad!.empty ? `아직 도화지가 비어 있어요.${sketch ? '' : ' 이대로면 0점이에요.'}` : '공개하면 더 고칠 수 없어요.'}</p><div class="row"><button type="button" data-close>${sketch ? '더 그리기' : '더 만들기'}</button><button type="button" class="primary" data-reveal>공개하기</button></div>`);
     $('[data-reveal]', sheet)!.addEventListener('click', () => {
       closeSheet();
       revealing = view!.round;
@@ -408,7 +419,7 @@ function patchStatus(v: GameView): void {
   const status = $('[data-status]');
   if (status)
     status.textContent = others(v)
-      .map((p) => `${nameOf(v, p.seat)}: ${!p.online ? '연결 끊김' : p.done ? '다 만들었어요' : '만드는 중'}`)
+      .map((p) => `${nameOf(v, p.seat)}: ${!p.online ? '연결 끊김' : p.done ? '다 했어요' : v.settings.mode === 'sketch' ? '그리는 중' : '만드는 중'}`)
       .join(', ');
 }
 
@@ -421,6 +432,11 @@ function tickClock(): void {
   if (!clock) return;
   const seconds = Math.ceil(Math.max(0, clock.remainingMs - (clock.running ? Date.now() - viewAt : 0)) / 1000);
   el.textContent = clock.stage === 'last' ? `마무리 ${seconds}초` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  // 손을 떼지 않은 채 끝나도 그리던 것까지 들어가게 한다.
+  if (clock.stage === 'last' && clock.running && seconds <= 1 && pad) {
+    pad.settle();
+    flush();
+  }
   el.classList.toggle('last', clock.stage === 'last');
   el.classList.toggle('stopped', !clock.running);
   if (clock.stage === 'last' && closing !== view.round + 1) {
@@ -440,7 +456,7 @@ const PARTS = [
 ] as const;
 
 function worstLine(r: ResultView, entry: ResultView['entries'][number]): string {
-  const { worst, pieces } = entry.scored;
+  const { worst, pieces } = entry.scored!;
   if (worst === null) return '어긋난 조각이 하나도 없어요!';
   const p = pieces[worst];
   const name = describe(r.source[worst]);
@@ -449,37 +465,62 @@ function worstLine(r: ResultView, entry: ResultView['entries'][number]): string 
   return `가장 많이 어긋난 조각: <b>${name}</b>${wrong.length ? ` (${wrong.join(', ')})` : ''}`;
 }
 
+const original = (r: { pieces?: Piece[]; source?: Piece[]; svg?: string }, options: { label?: string; grid?: boolean; extra?: string } = {}) =>
+  r.svg ? sketchPicture(r.svg, options) : picture(r.source ?? r.pieces ?? [], options);
+/** 손그림은 자리만 잡아 두고 fillInks에서 그린다. */
+const artwork = (r: ResultView, round: number, entry: EntryView, options: { label?: string; extra?: string } = {}) =>
+  r.svg ? `<canvas class="picture" width="800" height="1000" data-ink="${round}:${entry.seat}" role="img" aria-label="${options.label ?? ''}"></canvas>` : picture(entry.pieces, options);
+function fillInks(root: HTMLElement): void {
+  root.querySelectorAll<HTMLCanvasElement>('[data-ink]').forEach((canvas) => paint(canvas, inks.get(canvas.dataset.ink!) ?? []));
+}
+
 function mountResult(v: GameView, r: ResultView): void {
   rememberPicture(r.key);
   const entry = r.entries.find((e) => e.seat === v.seat) ?? r.entries[0];
-  const { scored, final, pieces } = entry;
-  const worst = scored.worst === null ? null : scored.pieces[scored.worst];
-  const sourceRing = scored.worst === null ? '' : ring(r.source[scored.worst]);
-  const drawnRing = worst?.drawn == null ? '' : ring(pieces[worst.drawn]);
+  const { scored, pieces } = entry;
+  const worst = scored && scored.worst !== null ? scored.pieces[scored.worst] : null;
+  const sourceRing = worst ? ring(r.source[scored!.worst!]) : '';
+  const drawnRing = worst && worst.drawn !== null ? ring(pieces[worst.drawn]) : '';
+  const over = !scored;
   app.className = 'result';
   app.innerHTML = `${bar(v, '결과')}
     <main>
       <h2 class="title">${r.title}</h2>
-      <p class="score"><strong>${final}</strong>점${r.penalty ? `<small>${scored.score}점에서 금지어 ${r.penalty}점 감점</small>` : ''}</p>
-      <div class="tabs" role="group" aria-label="보는 방법"><button type="button" data-mode="side" aria-pressed="true">나란히 보기</button><button type="button" data-mode="over" aria-pressed="false">겹쳐 보기</button></div>
-      <div class="side" data-side>
-        <figure><div class="paper">${picture(r.source, { extra: sourceRing, label: '원본' })}</div><figcaption>원본</figcaption></figure>
-        <figure><div class="paper">${picture(pieces, { extra: drawnRing, label: '만든 그림' })}</div><figcaption>${nameOf(v, entry.seat)}의 그림</figcaption></figure>
+      ${scored ? '<p class="score" data-score></p>' : ''}
+      <div class="tabs" role="group" aria-label="보는 방법"><button type="button" data-mode="side" aria-pressed="${!over}">나란히 보기</button><button type="button" data-mode="over" aria-pressed="${over}">겹쳐 보기</button></div>
+      <div class="side" data-side ${over ? 'hidden' : ''}>
+        <figure><div class="paper">${original(r, { extra: sourceRing, label: '원본' })}</div><figcaption>원본</figcaption></figure>
+        <figure><div class="paper">${artwork(r, v.round, entry, { extra: drawnRing, label: '만든 그림' })}</div><figcaption>${nameOf(v, entry.seat)}의 그림</figcaption></figure>
       </div>
-      <div class="over" data-over hidden>
-        <div class="paper stack">${picture(r.source, { label: '원본' })}<div data-top>${picture(pieces, { label: '만든 그림' })}</div></div>
-        <label><span>원본</span><input type="range" min="0" max="100" value="50" aria-label="겹쳐 보는 정도" data-blend /><span>만든 그림</span></label>
+      <div class="over" data-over ${over ? '' : 'hidden'}>
+        <div class="paper stack"><div data-bottom>${original(r, { label: '원본' })}</div><div data-top>${artwork(r, v.round, entry, { label: '만든 그림' })}</div></div>
+        <label><span>원본</span><input type="range" min="0" max="100" value="50" aria-label="겹쳐 보는 정도" data-blend /><span>${scored ? '만든 그림' : '따라 그린 그림'}</span></label>
       </div>
-      <p class="worst">${worstLine(r, entry)}${scored.extra ? `<br />원본에 없는 조각이 ${scored.extra}개 있어요` : ''}</p>
-      <dl class="parts">${PARTS.map(([key, label]) => `<div><dt>${label}</dt><dd><i style="width:${scored.parts[key]}%"></i></dd><dd>${scored.parts[key]}</dd></div>`).join('')}</dl>
+      ${
+        scored
+          ? `<p class="worst">${worstLine(r, entry)}${scored.extra ? `<br />원본에 없는 조각이 ${scored.extra}개 있어요` : ''}</p>
+      <dl class="parts">${PARTS.map(([key, label]) => `<div><dt>${label}</dt><dd><i style="width:${scored.parts[key]}%"></i></dd><dd>${scored.parts[key]}</dd></div>`).join('')}</dl>`
+          : `<section class="rating"><h3>얼마나 닮았는지 의논해서 별점을 골라 주세요</h3>
+        <div role="group" aria-label="별점">${Array.from({ length: STARS.max }, (_, i) => `<button type="button" data-star="${i + 1}" aria-label="별 ${i + 1}개"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5l5.800 12.400 13.400 1.700-9.900 9.300 2.600 13.400L24 35.200 12.100 41.800l2.600-13.400-9.900-9.300 13.400-1.700z"/></svg></button>`).join('')}</div>
+        <p class="score" data-score></p></section>`
+      }
       <p class="said">금지어: ${r.forbidden.map((w) => `<b>${w}</b>`).join(', ')}<br />${r.said.length ? r.said.map((s) => `"${s.word}" ${s.count}번`).join(', ') + ' 말했어요.' : '한 번도 말하지 않았어요.'}</p>
     </main>
     <footer><p data-ready></p><button type="button" class="primary" data-next>${v.round + 1 < ROUNDS ? '다음 라운드' : '전시회 보기'}</button></footer>`;
+  fillInks(app);
   $('[data-exit]')!.addEventListener('click', leave);
   $('[data-next]')!.addEventListener('click', () => send({ t: 'next', round: view!.round }));
-  const top = $('[data-top]')!;
+  app.querySelectorAll<HTMLButtonElement>('[data-star]').forEach((b) =>
+    b.addEventListener('click', () => send({ t: 'star', round: view!.round, seat: entry.seat, stars: Number(b.dataset.star) })),
+  );
+  const [top, bottom] = [$('[data-top]')!, $('[data-bottom]')!];
   const blend = $<HTMLInputElement>('[data-blend]')!;
-  const mix = () => (top.style.opacity = String(Number(blend.value) / 100));
+  const mix = () => {
+    const t = Number(blend.value) / 100;
+    top.style.opacity = String(scored ? t : Math.min(1, t * 2));
+    // 손그림은 선뿐이라 원본을 그대로 두면 사라지지 않는다. 반대쪽 끝에서는 원본도 흐려진다.
+    bottom.style.opacity = String(scored ? 1 : Math.min(1, (1 - t) * 2));
+  };
   blend.addEventListener('input', mix);
   mix();
   app.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) =>
@@ -492,14 +533,28 @@ function mountResult(v: GameView, r: ResultView): void {
   );
 }
 
-function patchNext(v: GameView): void {
+function patchResult(v: GameView, r: ResultView): void {
+  const entry = r.entries.find((e) => e.seat === v.seat) ?? r.entries[0];
+  const base = entry.scored?.score ?? (entry.stars ?? 0) * STARS.worth;
+  $('[data-score]')!.innerHTML =
+    entry.final === null
+      ? `<small class="hint">별 하나에 ${STARS.worth}점이에요. 한 사람이 누르면 모두의 화면에 보여요.${r.penalty ? ` 금지어 ${r.penalty / FORBIDDEN.penalty}번으로 ${r.penalty}점이 깎여요.` : ''}</small>`
+      : `<strong>${entry.final}</strong>점${r.penalty ? `<small>${base}점에서 금지어 ${r.penalty}점 감점</small>` : ''}`;
+  app.querySelectorAll<HTMLButtonElement>('[data-star]').forEach((b) => {
+    b.classList.toggle('on', Number(b.dataset.star) <= (entry.stars ?? 0));
+    b.setAttribute('aria-pressed', String(Number(b.dataset.star) === entry.stars));
+  });
   const mine = v.players[v.seat].ready;
-  $<HTMLButtonElement>('[data-next]')!.disabled = mine;
+  const unrated = r.entries.some((e) => e.final === null);
+  $<HTMLButtonElement>('[data-next]')!.disabled = mine || unrated;
   const waiting = others(v).filter((p) => !p.ready).map((p) => nameOf(v, p.seat));
-  $('[data-ready]')!.textContent = mine ? `${waiting.join(', ')} 기다리는 중` : waiting.length < v.players.length - 1 ? '상대는 준비됐어요' : '';
+  $('[data-ready]')!.textContent = unrated ? '별점을 고르면 넘어갈 수 있어요' : mine ? `${waiting.join(', ')} 기다리는 중` : waiting.length < v.players.length - 1 ? '상대는 준비됐어요' : '';
 }
 
-const best = (r: ResultView) => r.entries.reduce((a, b) => (b.final > a.final ? b : a));
+const finalOf = (entry: EntryView) => entry.final ?? 0;
+const best = (r: ResultView) => r.entries.reduce((a, b) => (finalOf(b) > finalOf(a) ? b : a));
+
+const scoreLabel = (entry: EntryView) => `${entry.stars ? `별 ${entry.stars}개, ` : ''}${finalOf(entry)}점`;
 
 function finale(average: number): string {
   if (average >= 90) return '눈을 바꿔 낀 게 분명한 두 사람';
@@ -510,7 +565,7 @@ function finale(average: number): string {
 
 function mountGallery(v: GameView, rounds: ResultView[]): void {
   rounds.forEach((r) => rememberPicture(r.key));
-  const average = Math.round(rounds.reduce((sum, r) => sum + best(r).final, 0) / rounds.length);
+  const average = Math.round(rounds.reduce((sum, r) => sum + finalOf(best(r)), 0) / rounds.length);
   app.className = 'gallery';
   app.innerHTML = `
     <main>
@@ -519,9 +574,9 @@ function mountGallery(v: GameView, rounds: ResultView[]): void {
       <p class="score">평균 <strong>${average}</strong>점</p>
       <ol class="wall">${rounds
         .map(
-          (r, i) => `<li><button type="button" data-round="${i}" aria-label="${r.title}, ${best(r).final}점, 크게 보기">
-            <span class="frame"><span class="paper">${picture(best(r).pieces)}</span><span class="paper mini">${picture(r.source)}</span></span>
-            <b>${r.title}</b><small>${best(r).final}점</small></button></li>`,
+          (r, i) => `<li><button type="button" data-round="${i}" aria-label="${r.title}, ${scoreLabel(best(r))}, 크게 보기">
+            <span class="frame"><span class="paper">${artwork(r, i, best(r))}</span><span class="paper mini">${original(r)}</span></span>
+            <b>${r.title}</b><small>${scoreLabel(best(r))}</small></button></li>`,
         )
         .join('')}</ol>
     </main>
@@ -531,12 +586,14 @@ function mountGallery(v: GameView, rounds: ResultView[]): void {
   app.querySelectorAll<HTMLButtonElement>('[data-round]').forEach((b) =>
     b.addEventListener('click', () => {
       const r = rounds[Number(b.dataset.round)];
-      openSheet(`<h2>${r.title}</h2><div class="side"><figure><div class="paper">${picture(r.source, { label: '원본' })}</div><figcaption>원본</figcaption></figure><figure><div class="paper">${picture(best(r).pieces, { label: '만든 그림' })}</div><figcaption>${nameOf(v, best(r).seat)}의 그림</figcaption></figure></div><button type="button" data-close>닫기</button>`);
+      openSheet(`<h2>${r.title}</h2><div class="side"><figure><div class="paper">${original(r, { label: '원본' })}</div><figcaption>원본</figcaption></figure><figure><div class="paper">${artwork(r, Number(b.dataset.round), best(r), { label: '만든 그림' })}</div><figcaption>${nameOf(v, best(r).seat)}의 그림</figcaption></figure></div><button type="button" data-close>닫기</button>`);
+      fillInks(sheet);
     }),
   );
+  fillInks(app);
   // 아이폰은 누른 직후에만 공유 창을 열 수 있어서 이미지를 미리 만들어 둔다.
   const save = $<HTMLButtonElement>('[data-save]')!;
-  galleryImage(rounds.map((r) => ({ title: r.title, score: best(r).final, source: r.source, pieces: best(r).pieces })), finale(average), average).then(
+  galleryImage(rounds.map((r, i) => ({ title: r.title, label: scoreLabel(best(r)), source: r.svg ?? r.source, art: r.svg ? (inks.get(`${i}:${best(r).seat}`) ?? []) : best(r).pieces, sketch: !!r.svg })), finale(average), average).then(
     (blob) => {
       save.disabled = false;
       save.addEventListener('click', () => void saveImage(blob, toast));

@@ -112,8 +112,10 @@ fieldset input:checked + span { border-color: var(--ink); background: var(--pape
 .title { font-size: 27px; }
 #app.play { position: fixed; inset: 0; width: 100%; height: 100dvh; min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
 .play main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.play .board { flex: 1; min-height: 0; width: 100%; }
-.play .board svg { display: block; width: 100%; height: 100%; aspect-ratio: auto; }
+/* 두 사람의 도화지가 똑같은 비율로 보이게 한다. */
+.play .board { flex: 1; min-height: 0; width: 100%; container-type: size; display: grid; place-items: center; }
+.play .board .paper { position: relative; width: min(100cqw, 80cqh); aspect-ratio: 4 / 5; }
+.play .board svg, .play .board canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; aspect-ratio: auto; }
 .describer main { gap: 10px; }
 .describer .title { text-align: center; }
 .play .cover { flex: none; margin: auto 0; padding: 40px 24px; display: grid; gap: 16px; text-align: center; }
@@ -126,7 +128,6 @@ fieldset input:checked + span { border-color: var(--ink); background: var(--pape
 
 .editor { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .editor, .editor * { touch-action: none; }
-.board { position: relative; }
 .drawer .board svg { overflow: hidden; }
 [data-handle] { cursor: grab; }
 .tools, .colors, .tray { display: grid; gap: 4px; }
@@ -140,6 +141,13 @@ fieldset input:checked + span { border-color: var(--ink); background: var(--pape
 .colors button[aria-pressed='true']::before { box-shadow: 0 0 0 3px var(--desk), 0 0 0 6px var(--ink); }
 .tray button { min-height: 48px; border: 0; }
 .tray svg { width: 38px; height: 38px; pointer-events: none; }
+.pens { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.pens button { min-height: 52px; border: 2px solid transparent; background: rgb(251 252 250 / .6); }
+.pens button[aria-pressed='true'] { border-color: var(--ink); background: var(--paper); }
+.pens svg { width: 28px; height: 28px; }
+.pen i { width: 14px; height: 36px; background: linear-gradient(var(--c) 0 6px, #f2d9b0 6px 13px, var(--c) 13px); clip-path: polygon(50% 0, 100% 36%, 100% 100%, 0 100%, 0 36%); }
+.width i { width: 26px; border-radius: 8px; background: var(--ink); }
+.modes { grid-template-columns: 1fr 1fr; }
 .play footer { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 8px; }
 button.alarm { color: var(--red); border-color: var(--red); }
 
@@ -155,9 +163,17 @@ button.alarm { color: var(--red); border-color: var(--red); }
 figcaption { padding-top: 6px; text-align: center; font: 700 19px var(--title); }
 .over { display: grid; gap: 8px; }
 .stack { position: relative; width: min(100%, 44dvh); margin: 0 auto; }
+.stack { aspect-ratio: 4 / 5; }
 .stack > div { position: absolute; inset: 0; }
 .over label { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; font-size: 15px; }
 .over input { width: 100%; height: 44px; accent-color: var(--navy); touch-action: none; }
+.rating { display: grid; gap: 10px; }
+.rating h3 { font-size: 22px; }
+.rating > div { display: grid; grid-template-columns: repeat(5, 1fr); }
+.rating button { min-height: 60px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+.rating svg { width: 52px; height: 52px; fill: var(--paper); stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; }
+.rating .on svg { fill: #f6cf45; stroke: #9a7408; }
+.score small.hint { margin: 0; line-height: 1.5; color: var(--soft); }
 .worst b { color: var(--red); }
 .parts { display: grid; gap: 4px; }
 .parts div { display: grid; grid-template-columns: 76px 1fr 34px; align-items: center; gap: 8px; font-size: 15px; }

@@ -1,5 +1,6 @@
 import { MAX_PIECES } from '../shared/config';
 import { COLORS, H, ROT_STEP, SHAPES, SHAPE_NAMES, SIZES, W, describe, inside, outline, type Piece, type Shape } from '../shared/shapes';
+import type { Pad, Send } from './pad';
 import { icon } from './icons';
 import { guides, pieceSvg } from './render';
 
@@ -15,9 +16,10 @@ type Gesture =
   | { kind: 'pinch'; angle: number; distance: number; mid: Spot; base: Piece };
 
 /** 조각을 놓고, 옮기고, 돌리고, 키우는 판 */
-export class Editor {
+export class Editor implements Pad {
   readonly el = document.createElement('div');
   pieces: Piece[];
+  private dirty = false;
   private selected = -1;
   private color = 0;
   private history: Piece[][] = [];
@@ -31,8 +33,13 @@ export class Editor {
   constructor(pieces: Piece[], private onChange: () => void) {
     this.pieces = pieces.map((p) => ({ ...p }));
     this.el.className = 'editor';
+    const commit = this.onChange;
+    this.onChange = () => {
+      this.dirty = true;
+      commit();
+    };
     this.el.innerHTML = `
-      <div class="paper board"><svg viewBox="0 0 ${W} ${H}" aria-label="내 도화지">${guides}<g data-layer></g><g data-marks></g></svg></div>
+      <div class="board"><div class="paper"><svg viewBox="0 0 ${W} ${H}" aria-label="내 도화지">${guides}<g data-layer></g><g data-marks></g></svg></div></div>
       <div class="tools" role="toolbar" aria-label="고른 조각 다루기">
         ${[
           ['left', '왼쪽으로 돌리기'],
@@ -65,6 +72,24 @@ export class Editor {
     this.el.querySelectorAll<HTMLButtonElement>('[data-color]').forEach((b) => b.addEventListener('click', () => this.paint(Number(b.dataset.color))));
     this.el.querySelectorAll<HTMLButtonElement>('[data-shape]').forEach((b) => this.trayButton(b, b.dataset.shape as Shape));
     this.draw();
+  }
+
+  get empty(): boolean {
+    return !this.pieces.length;
+  }
+
+  push(round: number, send: Send): boolean {
+    if (this.dirty && send({ t: 'draw', round, pieces: this.pieces })) this.dirty = false;
+    return !this.dirty;
+  }
+
+  /** 끊기기 직전에 보낸 것은 사라졌을 수 있으니 한 번 더 보낸다. */
+  resend(): void {
+    this.dirty = true;
+  }
+
+  settle(): void {
+    if (this.before) this.onChange();
   }
 
   /** 상자에서 누르면 가운데에, 끌면 손가락 아래에 조각이 나온다. */

@@ -4,6 +4,15 @@ export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 2;
 export const ROUNDS = 6;
 
+export const MODES = {
+  pieces: { label: '조각 배치', hint: '도형을 옮겨 맞추고 자동으로 채점해요' },
+  sketch: { label: '손그림', hint: '펜으로 따라 그리고 함께 별점을 줘요' },
+} as const;
+export type Mode = keyof typeof MODES;
+
+/** 손그림 별점. 별 하나를 이만큼의 점수로 바꾼 뒤 금지어 감점을 뺀다. */
+export const STARS = { max: 5, worth: 20 };
+
 export const LEVELS = {
   easy: { label: '쉬움', hint: '조각 3~4개', min: 3, max: 4 },
   normal: { label: '보통', hint: '조각 5~6개', min: 5, max: 6 },

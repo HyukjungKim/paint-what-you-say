@@ -5,13 +5,13 @@ import { makeRng } from '../../src/game/rng';
 import { LEVELS, type Level } from '../../src/shared/config';
 import { H, W, outline, overlaps } from '../../src/shared/shapes';
 
-export const checkPictures = (level: Level) => describe(`${LEVELS[level].label} 그림 1만 장`, () => {
+export const checkPictures = (level: Level, part = 1, parts = 1) => describe(`${LEVELS[level].label} 그림 1만 장 (${part}/${parts})`, () => {
   it('조각 수가 맞고, 화면 안에 있고, 가려지지 않는다', () => {
     const { min, max } = LEVELS[level];
-    const rng = makeRng(7);
+    const rng = makeRng(7 * part);
     const counts = new Set<number>();
     const used = new Set<string>();
-    for (let i = 0; i < 10_000; i++) {
+    for (let i = 0; i < 10_000 / parts; i++) {
       const { pieces, words, forbidden, key } = generatePicture(rng, level);
       counts.add(pieces.length);
       used.add(key);
