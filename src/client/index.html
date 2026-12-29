@@ -15,5 +15,22 @@
     <div id="sheet" hidden></div>
     <div id="toast" role="status" aria-live="polite"></div>
     <script type="module" src="./main.ts"></script>
+    <script>
+      // 통신이 끊겨 게임 파일을 못 받으면 빈 화면에 갇히지 않게 두 번까지 스스로 다시 불러온다.
+      addEventListener('load', function () {
+        var app = document.getElementById('app');
+        var tries = 0;
+        try {
+          tries = Number(sessionStorage.getItem('reload')) || 0;
+          sessionStorage.setItem('reload', app.firstElementChild ? 0 : tries + 1);
+        } catch (e) {
+          tries = 2;
+        }
+        if (app.firstElementChild) return;
+        if (tries < 2) return void setTimeout(function () { location.reload(); }, 600 * (tries + 1));
+        app.className = 'wait';
+        app.innerHTML = '<main><h1>게임을 불러오지 못했어요</h1><p>인터넷 연결을 확인해 주세요</p><button type="button" onclick="location.reload()">다시 불러오기</button></main>';
+      });
+    </script>
   </body>
 </html>
