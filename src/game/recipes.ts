@@ -1,39 +1,8 @@
 import type { Level } from '../shared/config';
 import type { Shape } from '../shared/shapes';
+import { fixed, o, p, type Part, type Recipe } from './recipe-kit';
+import { MORE_EASY, MORE_HARD, MORE_NORMAL } from './recipes-more';
 import { pick, shuffle, type Rng } from './rng';
-
-/** 그림의 재료. 뒤에 적은 조각일수록 위에 겹친다. */
-export interface Part {
-  shapes: Shape[];
-  x: number;
-  y: number;
-  sizes: number[];
-  rots: number[];
-  /** 조각 수를 맞출 때 빼도 되는지 */
-  optional?: boolean;
-}
-
-export interface Recipe {
-  /** 제목에 들어가는 이름 */
-  subject: string;
-  /** 그림을 바로 알아챌 수 있는 낱말 */
-  noun: string;
-  /** 그림을 돌려 말할 때 쓰기 쉬운 낱말 */
-  hints: string[];
-  parts: (rng: Rng) => Part[];
-}
-
-type Many<T> = T | T[];
-const list = <T>(v: Many<T>): T[] => (Array.isArray(v) ? v : [v]);
-const p = (shapes: Many<Shape>, x: number, y: number, sizes: Many<number>, rots: Many<number> = 0): Part => ({
-  shapes: list(shapes),
-  x,
-  y,
-  sizes: list(sizes),
-  rots: list(rots),
-});
-const o = (...args: Parameters<typeof p>): Part => ({ ...p(...args), optional: true });
-const fixed = (...parts: Part[]) => () => parts;
 
 const EASY: Recipe[] = [
   {
@@ -227,7 +196,7 @@ const HARD: Recipe[] = [
   { subject: '날아다니는 다리미', noun: '비행기', hints: ['프로펠러', '하늘', '꼬리'], parts: flyer },
 ];
 
-export const RECIPES: Record<Level, Recipe[]> = { easy: EASY, normal: NORMAL, hard: HARD };
+export const RECIPES: Record<Level, Recipe[]> = { easy: [...EASY, ...MORE_EASY], normal: [...NORMAL, ...MORE_NORMAL], hard: [...HARD, ...MORE_HARD] };
 
 export const MOODS = [
   '월요일이 무서운', '낮잠 시간을 놓친', '비밀번호를 까먹은', '김밥을 처음 먹어 본', '엘리베이터를 기다리는', '칭찬을 기다리는',

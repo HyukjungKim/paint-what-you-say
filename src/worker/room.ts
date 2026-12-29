@@ -136,7 +136,7 @@ export class Room extends DurableObject<Env> {
     if (!this.saved) return this.refuse(ws, 'missing');
     const { seats, game } = this.saved;
     if (this.seatOf(ws) >= 0 || this.tagOf(ws).waiting) return;
-    if (game.phase === 'lobby' && Array.isArray(recent)) remember(game, recent.filter((k) => typeof k === 'string' && k.length < 40).slice(-60));
+    if (game.phase === 'lobby' && Array.isArray(recent)) remember(game, recent.filter((k) => typeof k === 'string' && k.length < 40).slice(-300));
     let seat = seats.find((s) => s.token === token);
     if (!seat && !game.solo && game.phase === 'lobby' && seats.length < MAX_PLAYERS) seat = this.addSeat();
     if (seat) return this.sit(ws, seat);

@@ -19,26 +19,26 @@ const start = () => {
 };
 
 describe('손그림 원본', () => {
-  it('20장이고, 저마다 금지어가 3개이며, 두 글자 이름이 없다', () => {
-    expect(SKETCHES).toHaveLength(20);
-    expect(new Set(SKETCHES.map((s) => s.title)).size).toBe(20);
+  it('100장이고, 저마다 금지어가 3개이며, 두 글자 이름이 없다', () => {
+    expect(SKETCHES).toHaveLength(100);
+    expect(new Set(SKETCHES.map((s) => s.title)).size).toBe(100);
     for (const s of SKETCHES) {
       expect(new Set(s.forbidden).size, s.title).toBe(3);
       expect(s.title.length).toBeGreaterThan(5);
     }
   });
 
-  it('20장을 다 볼 때까지 같은 그림이 나오지 않고, 낱말 9개는 다른 그림 두 장의 금지어와 섞인다', () => {
+  it('100장을 다 볼 때까지 같은 그림이 나오지 않고, 낱말 9개는 다른 그림 두 장의 금지어와 섞인다', () => {
     const rng = makeRng(4);
     const recent: string[] = [];
     for (let i = 0; i < 300; i++) {
       const { key, words, forbidden } = pickSketch(rng, recent);
-      expect(recent.slice(-17)).not.toContain(key);
+      expect(recent.slice(-97)).not.toContain(key);
       expect(new Set(words).size).toBe(9);
       expect(forbidden.every((w) => words.includes(w))).toBe(true);
       expect(SKETCHES.filter((s) => s.forbidden.every((w) => words.includes(w)))).toHaveLength(3);
       recent.push(key);
-      if (i === 19) expect(new Set(recent).size).toBe(20);
+      if (i === 99) expect(new Set(recent).size).toBe(100);
     }
   });
 });

@@ -66,7 +66,7 @@ npm run test:e2e
 
 ## 손그림
 
-원본 20장은 `src/game/sketches.ts`에 선으로 적혀 있고, 서버 코드에만 들어갑니다. 별 하나를 20점으로 바꾼 뒤 금지어 1회당 5점을 뺍니다. 20장을 다 볼 때까지 같은 그림은 나오지 않습니다.
+원본 100장은 `src/game/sketches.ts`와 `src/game/sketches-more.ts`에 선으로 적혀 있고, 서버 코드에만 들어갑니다. 별 하나를 20점으로 바꾼 뒤 금지어 1회당 5점을 뺍니다. 100장을 다 볼 때까지 같은 그림은 나오지 않습니다. 조각 배치는 난이도마다 50종류이고 같은 규칙을 따릅니다. 본 그림은 폰에 300장까지 기억합니다.
 
 그림은 획 단위로 저장합니다. 지우개도 하나의 획이라 되돌릴 수 있고, 다시 접속하면 서버에 있는 획과 비교해 빠진 것만 다시 보냅니다.
 
@@ -76,8 +76,8 @@ npm run test:e2e
 |---|---|
 | `src/shared/config.ts` | **난이도, 시간, 감점, 채점 비율** |
 | `src/shared/shapes.ts` | 도형, 색, 크기, 대칭 |
-| `src/game/recipes.ts` | 그림 뼈대와 제목, 금지어 |
-| `src/game/sketches.ts` | 손그림 원본과 금지어 |
+| `src/game/recipes.ts`, `recipes-more.ts` | 그림 뼈대와 제목, 금지어 |
+| `src/game/sketches.ts`, `sketches-more.ts` | 손그림 원본과 금지어 |
 | `src/game/` | 그림 생성, 채점, 진행 규칙, 자리별로 보낼 정보 |
 | `src/worker/` | 방(Durable Object), 재접속, 타이머 |
 | `src/client/` | 화면 |

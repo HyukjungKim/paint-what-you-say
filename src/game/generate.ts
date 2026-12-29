@@ -1,6 +1,7 @@
 import { LEVELS, type Level } from '../shared/config';
 import { COLORS, H, SHAPE_NAMES, W, covers, fillPoints, outline, overlaps, type Piece } from '../shared/shapes';
-import { MOODS, RECIPES, type Recipe } from './recipes';
+import type { Recipe } from './recipe-kit';
+import { MOODS, RECIPES } from './recipes';
 import { int, pick, shuffle, type Rng } from './rng';
 
 export interface Picture {
@@ -38,7 +39,7 @@ export function isFair(pieces: Piece[]): boolean {
   );
 }
 
-function arrange(rng: Rng, recipe: Recipe, level: Level): Piece[] | null {
+export function arrange(rng: Rng, recipe: Recipe, level: Level): Piece[] | null {
   const { min, max } = LEVELS[level];
   const parts = recipe.parts(rng);
   const optional = shuffle(rng, parts.filter((part) => part.optional));

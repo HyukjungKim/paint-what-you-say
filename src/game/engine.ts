@@ -76,7 +76,7 @@ export const drawersOf = (round: Round, players: number) => Array.from({ length:
 
 /** 같은 그림이 두 번 적히지 않게 하고, 최근 것을 뒤에 둔다. */
 export function remember(game: Game, keys: readonly string[]): void {
-  game.recent = [...game.recent.filter((k) => !keys.includes(k)), ...keys].slice(-80);
+  game.recent = [...game.recent.filter((k) => !keys.includes(k)), ...keys].slice(-300);
 }
 
 /** 접속해 있는 첫 번째 사람이 방장이다. 방장이 끊겨도 방이 멈추지 않는다. */
