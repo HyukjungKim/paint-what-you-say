@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { act, current, drawersOf, hostOf, minPlayers, newGame, remember, tick, type Game } from '../game/engine';
+import { svgOf } from '../game/sketches';
 import { inksFor, viewFor } from '../game/view';
 import { CHARACTERS } from '../shared/characters';
 import { MAX_PLAYERS, NETWORK } from '../shared/config';
@@ -24,7 +25,7 @@ interface Tag {
   token: string | null;
   waiting: boolean;
   since: number;
-  /** 어느 장면의 손그림까지 보냈는지 */
+  /** 어느 장면의 원본과 손그림까지 보냈는지 */
   ink?: string;
 }
 
@@ -238,19 +239,24 @@ export class Room extends DurableObject<Env> {
     for (const ws of sockets) {
       const seat = this.seatOf(ws);
       if (seat < 0) continue;
-      const scene = `${game.phase}:${game.rounds.length}`;
-      if (this.tagOf(ws).ink !== scene) {
+      const scene = `${game.phase}:${game.rounds.length}:${game.rounds.at(-1)?.picture.key ?? ''}`;
+      const view = viewFor(game, seat, presence, now);
+      if (this.tagOf(ws).ink === scene) {
+        // 원본은 이미 보냈다.
+        for (const part of [view.describing, view.result, ...(view.gallery ?? [])]) if (part?.svg) part.svg = '';
+      } else {
         for (const ink of inksFor(game, seat)) this.send(ws, { t: 'ink', ...ink });
         this.tag(ws, { ...this.tagOf(ws), ink: scene });
       }
-      this.send(ws, { t: 'view', view: viewFor(game, seat, presence, now) });
+      this.send(ws, { t: 'view', view });
     }
   }
 
   /** 손그림은 방 정보와 따로 저장한다. 한 값의 크기에 제한이 있고, 획마다 전부 다시 쓰지 않기 위해서다. */
   private async save(inkSeat?: number): Promise<void> {
     const { game, touchedAt } = this.saved!;
-    const rounds = game.rounds.map((round) => ({ ...round, inks: {} }));
+    // 원본도 획마다 다시 쓰기에는 커서, 깨어날 때 제목으로 찾는다.
+    const rounds = game.rounds.map((round) => ({ ...round, inks: {}, picture: { ...round.picture, svg: undefined } }));
     const writes = [this.ctx.storage.put('room', { ...this.saved!, game: { ...game, rounds } })];
     if (inkSeat !== undefined) writes.push(this.ctx.storage.put(`ink:${rounds.length - 1}:${inkSeat}`, current(game).inks[inkSeat]));
     await Promise.all(writes);
@@ -265,6 +271,9 @@ export class Room extends DurableObject<Env> {
     game.settings.mode ??= 'pieces';
     for (const round of game.rounds) {
       round.inks = {};
+      if (game.settings.mode === 'sketch') round.picture.svg ??= svgOf(round.picture.key);
+      // 명작이 생기기 전에는 대작인지만 참, 거짓으로 적었다.
+      if ((round.epic as unknown) === true) round.epic = 'epic';
       round.stars ??= {};
       round.entrants ??= drawersOf(round, seats.length);
     }

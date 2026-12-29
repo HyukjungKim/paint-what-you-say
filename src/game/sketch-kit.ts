@@ -1,13 +1,20 @@
+type Ink = 'k' | 'r' | 'b' | 'K' | 'R' | 'B';
+/**
+ * k 검정, r 빨강, b 파랑이고 대문자는 굵은 펜이다.
+ * +가 붙으면 속이 막힌 물체라서 뒤에 있는 선을 가린다. /가 붙으면 그 안을 빗금으로 칠한다.
+ * -는 선 없이 가리기만 한다.
+ */
+export type Pen = Ink | `${Ink}+` | `${Ink}/` | '-';
+
 /** 손그림 원본. 브라우저 파일에 들어가지 않도록 서버 쪽 코드에서만 불러온다. */
 export interface Sketch {
   title: string;
   /** 그림마다 정해 둔 금지어 3개 */
   forbidden: [string, string, string];
-  /**
-   * 펜과 선. k 검정, r 빨강, b 파랑이고 대문자는 굵은 펜이다.
-   * 빗금이 붙으면 그 안을 빗금으로 칠하고, -는 앞서 그린 선을 그 모양만큼 가린다.
-   */
-  lines: [pen: 'k' | 'r' | 'b' | 'K' | 'R' | 'B' | 'k/' | 'r/' | 'b/' | '-', path: string][];
+  /** 뒤에 있는 것부터 차례로 그린다. */
+  lines: [pen: Pen, path: string][];
+  /** 선 대신 통째로 만들어 둔 그림 */
+  art?: string;
 }
 
 export const o = (x: number, y: number, rx: number, ry = rx) => `M${x - rx} ${y}a${rx} ${ry} 0 1 0 ${rx * 2} 0a${rx} ${ry} 0 1 0 ${-rx * 2} 0`;

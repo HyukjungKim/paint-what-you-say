@@ -52,7 +52,7 @@ export function viewFor(game: Game, seat: number, presence: Presence, now: numbe
     round: Math.max(0, game.rounds.length - 1),
     describer: round?.describer ?? game.first % Math.max(1, presence.characters.length),
     opened: round?.opened ?? false,
-    epic: round?.epic ?? false,
+    epic: round?.epic ?? null,
     rejoinRequest: presence.rejoinRequest,
     canSkip: canSkip(game, presence.online),
   };

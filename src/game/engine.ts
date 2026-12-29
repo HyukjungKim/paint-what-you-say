@@ -1,12 +1,11 @@
 import { CLOCK, FORBIDDEN, LEVELS, MAX_PIECES, MIN_PLAYERS, MODES, ROUNDS, STARS } from '../shared/config';
 import { INK_LIMIT, countPoints, parseStrokes, type Stroke } from '../shared/ink';
-import type { Action, Phase, Scored, Settings } from '../shared/protocol';
+import type { Action, Epic, Phase, Scored, Settings } from '../shared/protocol';
 import { parsePieces, type Piece } from '../shared/shapes';
 import { generatePicture, type Picture } from './generate';
 import { makeRng } from './rng';
 import { scoreDrawing } from './score';
-import { pickSketch } from './sketches';
-import { EPIC_SKETCHES } from './sketches-epic';
+import { pickEpic, pickSketch } from './sketches';
 
 export interface Hit {
   word: string;
@@ -18,7 +17,7 @@ export interface Hit {
 export interface Round {
   picture: Picture;
   /** 갑자기 나온 대작인지 */
-  epic?: boolean;
+  epic?: Epic | null;
   describer: number;
   opened: boolean;
   /** 혼자 할 때 원본을 덮고 만들기 시작했는지 */
@@ -93,8 +92,13 @@ function startRound(game: Game, online: boolean[], seed: number): void {
   const players = online.length;
   const { mode, level } = game.settings;
   if (!game.rounds.length) game.epicAt = 1 + Math.floor(makeRng(seed ^ 0x5bd1)() * (ROUNDS - 1));
-  const epic = mode === 'sketch' && game.rounds.length === game.epicAt;
-  const picture = mode === 'sketch' ? pickSketch(makeRng(seed), game.recent, epic ? EPIC_SKETCHES : undefined) : generatePicture(makeRng(seed), level, game.recent);
+  const rng = makeRng(seed);
+  const { epic, picture } =
+    mode === 'pieces'
+      ? { epic: null, picture: generatePicture(rng, level, game.recent) }
+      : game.rounds.length === game.epicAt
+        ? pickEpic(rng, game.recent)
+        : { epic: null, picture: pickSketch(rng, game.recent) };
   remember(game, [picture.key]);
   let describer = game.solo ? NOBODY : (game.first + game.rounds.length) % players;
   if (canGoOn(online)) while (!online[describer]) describer = (describer + 1) % players;

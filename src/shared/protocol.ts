@@ -2,6 +2,9 @@ import type { Level, Mode } from './config';
 import type { Stroke } from './ink';
 import type { Piece } from './shapes';
 
+/** 손그림에 갑자기 나오는 라운드. master는 그림체부터 다른 명작이다. */
+export type Epic = 'epic' | 'master';
+
 export type Phase = 'lobby' | 'draw' | 'result' | 'gallery';
 
 export interface Settings {
@@ -51,7 +54,7 @@ export interface ClockView {
 export interface DescriberView {
   title: string;
   pieces: Piece[];
-  /** 손그림 원본 */
+  /** 손그림 원본. 크기가 커서 같은 장면에서는 처음 한 번만 채워 보내고 그 뒤에는 비운다. */
   svg?: string;
   forbidden: string[];
 }
@@ -101,8 +104,8 @@ export interface GameView {
   describer: number;
   /** 설명하는 사람이 그림을 펼쳤는지 */
   opened: boolean;
-  /** 갑자기 나온 대작 라운드인지. 무슨 그림인지는 알려 주지 않는다. */
-  epic: boolean;
+  /** 갑자기 나온 대작이나 명작 라운드인지. 무슨 그림인지는 알려 주지 않는다. */
+  epic: Epic | null;
   /** 자리를 잃은 기기가 다시 들어오려고 기다리는지 */
   rejoinRequest: boolean;
   /** 끊긴 사람을 기다리지 않고 공개할 수 있는지 (3명 이상일 때) */

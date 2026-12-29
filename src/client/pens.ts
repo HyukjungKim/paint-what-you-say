@@ -13,7 +13,7 @@ export const penDefs = () =>
     ({ color }, i) =>
       `<pattern id="pen${i}" width="${TILE}" height="${TILE}" patternUnits="userSpaceOnUse"><rect width="${TILE}" height="${TILE}" fill="${color}"/>` +
       SPECKS.map((s) => `<rect x="${s.x.toFixed(1)}" y="${s.y.toFixed(1)}" width="${s.size.toFixed(1)}" height="${s.size.toFixed(1)}" fill="#fff" fill-opacity="${s.alpha.toFixed(2)}"/>`).join('') +
-      `</pattern>`,
+      `</pattern><pattern id="hatch${i}" width="18" height="18" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="5.5" height="18" fill="${color}"/></pattern>`,
   ).join('');
 
 let tiles: HTMLCanvasElement[] | null = null;

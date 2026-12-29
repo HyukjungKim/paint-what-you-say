@@ -92,6 +92,7 @@ export async function galleryImage(exhibits: Exhibit[], headline: string, averag
     ctx.fillStyle = PAPER;
     ctx.fillRect(-mw / 2, -mh / 2, mw, mh);
     ctx.shadowColor = 'transparent';
+    ctx.globalCompositeOperation = 'multiply';
     ctx.drawImage(await load(e.source, mw * 2), -mw / 2, -mh / 2, mw, mh);
     ctx.restore();
 

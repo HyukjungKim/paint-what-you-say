@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { act, current, newGame, type Game } from '../../src/game/engine';
 import { makeRng } from '../../src/game/rng';
-import { SKETCHES, pickSketch } from '../../src/game/sketches';
+import { SKETCHES, pickSketch, svgOf } from '../../src/game/sketches';
 import { inksFor, viewFor } from '../../src/game/view';
 import { EPIC_SKETCHES } from '../../src/game/sketches-epic';
+import { MASTER_SKETCHES } from '../../src/game/sketches-master';
 import { CLOCK, ROUNDS } from '../../src/shared/config';
 import { ERASER, INK_LIMIT, type Stroke } from '../../src/shared/ink';
 import type { Action } from '../../src/shared/protocol';
@@ -115,9 +116,11 @@ describe('갑자기 나오는 대작', () => {
     for (let round = 0; round < ROUNDS; round++) {
       const { epic, describer, picture } = current(game);
       if (epic) at.push(round);
-      expect(EPIC_SKETCHES.some((s) => s.title === picture.title)).toBe(!!epic);
+      expect(EPIC_SKETCHES.some((s) => s.title === picture.title)).toBe(epic === 'epic');
+      expect(MASTER_SKETCHES.some((s) => s.title === picture.title)).toBe(epic === 'master');
+      expect(svgOf(picture.key)).toBe(picture.svg);
       const drawer = 1 - describer;
-      expect(viewFor(game, drawer, presence, 0).epic).toBe(!!epic);
+      expect(viewFor(game, drawer, presence, 0).epic).toBe(epic);
       expect(JSON.stringify(viewFor(game, drawer, presence, 0))).not.toContain(picture.title);
       if (game.clock) expect(game.clock.left).toBe(epic ? CLOCK.epicMs : CLOCK.mainMs);
       act(game, drawer, both, { t: 'done', round, done: true }, 0, seed);
@@ -129,13 +132,13 @@ describe('갑자기 나오는 대작', () => {
     return at;
   };
 
-  it('손그림 한 판에 한 번, 첫 라운드가 아닌 때에 나오고 열두 판 동안 겹치지 않는다', () => {
+  it('손그림 한 판에 한 번, 첫 라운드가 아닌 때에 나오고 열다섯 판 동안 겹치지 않는다', () => {
     const game = newGame();
     run(game, 0, { t: 'settings', settings: { mode: 'sketch', level: 'easy', timed: true } });
-    const at = Array.from({ length: 12 }, (_, i) => play(game, 1000 + i * 7919));
+    const at = Array.from({ length: 15 }, (_, i) => play(game, 1000 + i * 7919));
     expect(at.every((r) => r.length === 1 && r[0] > 0)).toBe(true);
     expect(new Set(at.flat()).size).toBeGreaterThan(2);
-    expect(game.recent.filter((k) => EPIC_SKETCHES.some((s) => s.title === k))).toHaveLength(12);
+    expect(game.recent.filter((k) => [...EPIC_SKETCHES, ...MASTER_SKETCHES].some((s) => s.title === k))).toHaveLength(15);
   });
 
   it('12장이고, 선이 많으며, 저마다 금지어가 3개다', () => {
@@ -147,5 +150,16 @@ describe('갑자기 나오는 대작', () => {
       expect(svg!.match(/[Mm]/g)!.length, s.title).toBeGreaterThan(90);
       expect(svg).not.toMatch(/NaN|undefined/);
     }
+  });
+
+  it('명작은 다른 작품의 낱말과 섞여서 금지어만 보고는 알 수 없다', () => {
+    for (const s of MASTER_SKETCHES)
+      for (let seed = 0; seed < 20; seed++) {
+        const { words, svg } = pickSketch(makeRng(seed), [], [s]);
+        expect(new Set(words).size).toBe(9);
+        expect(words).toEqual(expect.arrayContaining(s.forbidden));
+        expect(svg!.length).toBeGreaterThan(50_000);
+        expect(svg).not.toMatch(/NaN|<image|href|script/);
+      }
   });
 });

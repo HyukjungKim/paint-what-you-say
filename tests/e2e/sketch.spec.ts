@@ -23,8 +23,8 @@ test('손그림으로 6라운드를 끝까지 하고, 양쪽이 끊겼다 돌아
     if (epic) {
       epics++;
       expect(round).toBeGreaterThan(0);
-      await expect(drawer.page.locator('[data-hint]')).toContainText('갑자기 대작이에요!');
-      await expect(describer.page.locator('.board .picture mask')).not.toHaveCount(0);
+      await expect(drawer.page.locator('[data-hint]')).toContainText(epic === 'master' ? '갑자기 명작이에요!' : '갑자기 대작이에요!');
+      expect((await describer.page.locator('.board .picture').innerHTML()).length).toBeGreaterThan(5000);
     }
     if (!round) await shot(describer.page, 's1-describer');
 
@@ -92,12 +92,8 @@ test('손그림으로 6라운드를 끝까지 하고, 양쪽이 끊겼다 돌아
     expect(seen).not.toContain('<path');
 
     await reveal(page());
-    // 숨겨진 원본과 이름이 겹치면 빗금이 그림 밖으로 넘친다.
-    if (epic) {
-      await expect(describer.page.locator('.over .picture mask')).not.toHaveCount(0);
-      const ids = await describer.page.locator('[id^=epic]').evaluateAll((els) => els.map((e) => e.id));
-      expect(new Set(ids).size).toBe(ids.length);
-    }
+    // 원본은 장면마다 한 번만 오지만 화면에서 사라지지 않는다.
+    await expect(page().locator('.over .picture path')).not.toHaveCount(0);
     for (const { page } of [a, b]) {
       await expect(page.locator('.title')).toHaveText(title);
       expect(await inked(page, '[data-top] canvas', 400, 300)).toBe(true);

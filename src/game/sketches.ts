@@ -1,9 +1,10 @@
 import { WIDTHS } from '../shared/ink';
-import { H, W } from '../shared/shapes';
+import type { Epic } from '../shared/protocol';
 import type { Picture } from './generate';
 import { pick, shuffle, type Rng } from './rng';
 import { box, dot, o, type Sketch } from './sketch-kit';
 import { EPIC_SKETCHES } from './sketches-epic';
+import { MASTER_DECOYS, MASTER_SKETCHES } from './sketches-master';
 import { MORE_SKETCHES } from './sketches-more';
 
 export const SKETCHES: Sketch[] = [
@@ -181,38 +182,24 @@ export const SKETCHES: Sketch[] = [
 ];
 
 const ORDER = 'krb';
-/** 빗금 */
-const HATCH = Array.from({ length: 70 }, (_, i) => `M${i * 26} 0L${i * 26 - H} ${H}`).join('');
 
 /** 대작은 선이 많아서 원본의 펜을 조금 가늘게 쓴다. */
 const EPIC_WIDTH = 0.62;
 
 /** 원본을 화면에 그릴 SVG 조각으로 바꾼다. */
 export function sketchSvg(sketch: Sketch): string {
-  const epic = EPIC_SKETCHES.indexOf(sketch);
-  const scale = epic < 0 ? 1 : EPIC_WIDTH;
-  const layers: { svg: string; cover: string }[] = [{ svg: '', cover: '' }];
-  // 한 화면에 여러 원본이 놓여도 이름이 겹치지 않게 그림마다 다른 이름을 쓴다.
-  const id = `epic${epic}`;
-  sketch.lines.forEach(([pen, d], i) => {
-    // 새 모양이 가리는 것은 그 앞에 그린 선뿐이다.
-    if (pen === '-') return void layers.push({ svg: '', cover: d });
-    const color = ORDER.indexOf(pen[0].toLowerCase());
-    const width = WIDTHS[pen[0] === pen[0].toLowerCase() ? 0 : 1].pen * scale;
-    const line = (path: string, more = '') => `<path d="${path}" fill="none" stroke="url(#pen${color})" stroke-width="${+width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"${more}/>`;
-    const layer = layers[layers.length - 1];
-    if (pen[1] !== '/') layer.svg += line(d);
-    else layer.svg += `<clipPath id="${id}c${i}"><path d="${d}"/></clipPath>` + line(HATCH, ` clip-path="url(#${id}c${i})"`);
-  });
-  let covers = '';
-  let out = '';
-  for (let i = layers.length - 1; i >= 0; i--) {
-    const { svg, cover } = layers[i];
-    if (svg && covers) out = `<mask id="${id}m${i}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><path d="M0 0H${W}V${H}H0Z" fill="#fff"/>${covers}</mask><g mask="url(#${id}m${i})">${svg}</g>` + out;
-    else out = svg + out;
-    if (cover) covers += `<path d="${cover}"/>`;
-  }
-  return out;
+  if (sketch.art) return sketch.art;
+  const scale = EPIC_SKETCHES.includes(sketch) ? EPIC_WIDTH : 1;
+  return sketch.lines
+    .map(([pen, d]) => {
+      // 흰 칠은 화면에서 종이와 곱해져 보이지 않고, 뒤에 있는 선만 가린다.
+      if (pen === '-') return `<path d="${d}" fill="#fff"/>`;
+      const color = ORDER.indexOf(pen[0].toLowerCase());
+      if (pen[1] === '/') return `<path d="${d}" fill="url(#hatch${color})"/>`;
+      const width = WIDTHS[pen[0] === pen[0].toLowerCase() ? 0 : 1].pen * scale;
+      return `<path d="${d}" fill="${pen[1] === '+' ? '#fff' : 'none'}" stroke="url(#pen${color})" stroke-width="${+width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    })
+    .join('');
 }
 
 /** recent는 오래된 것부터 적은 최근 그림들이다. */
@@ -223,10 +210,23 @@ export function pickSketch(rng: Rng, recent: readonly string[] = [], from: reado
   const sketch = pick(rng, fresh.length ? fresh : [...from].sort((a, b) => age(a) - age(b)).slice(0, 3));
   // 진짜 3개는 서로 어울리는 말이라, 가짜도 다른 그림의 3개를 통째로 섞어야 티가 나지 않는다.
   const words: string[] = [...sketch.forbidden];
-  for (const other of shuffle(rng, SKETCHES)) {
+  const others = MASTER_SKETCHES.includes(sketch) ? [...MASTER_DECOYS, ...MASTER_SKETCHES.map((s) => s.forbidden)] : SKETCHES.map((s) => s.forbidden);
+  for (const other of shuffle(rng, others)) {
     if (words.length === 9) break;
-    if (!other.forbidden.some((w) => words.some((v) => v.includes(w) || w.includes(v)))) words.push(...other.forbidden);
+    if (!other.some((w) => words.some((v) => v.includes(w) || w.includes(v)))) words.push(...other);
   }
   return { key: sketch.title, title: sketch.title, pieces: [], svg: sketchSvg(sketch), forbidden: [...sketch.forbidden], words: shuffle(rng, words) };
 }
 
+/** 대작을 고른다. 아직 안 본 명작이 있으면 세 번에 한 번쯤 명작이 끼어든다. */
+export function pickEpic(rng: Rng, recent: readonly string[]): { epic: Epic; picture: Picture } {
+  const unseen = (list: readonly Sketch[]) => list.some((s) => !recent.includes(s.title));
+  const master = unseen(MASTER_SKETCHES) && (rng() < 1 / 3 || !unseen(EPIC_SKETCHES));
+  return { epic: master ? 'master' : 'epic', picture: pickSketch(rng, recent, master ? MASTER_SKETCHES : EPIC_SKETCHES) };
+}
+
+/** 저장할 때 뺀 원본을 제목으로 다시 찾는다. */
+export function svgOf(title: string): string {
+  const sketch = [...MASTER_SKETCHES, ...EPIC_SKETCHES, ...SKETCHES].find((s) => s.title === title);
+  return sketch ? sketchSvg(sketch) : '';
+}

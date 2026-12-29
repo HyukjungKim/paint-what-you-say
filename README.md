@@ -79,6 +79,7 @@ npm run test:e2e
 | `src/game/recipes.ts`, `recipes-more.ts` | 그림 뼈대와 제목, 금지어 |
 | `src/game/sketches.ts`, `sketches-more.ts` | 손그림 원본과 금지어 |
 | `src/game/sketches-epic.ts` | 손그림 한 판에 한 번 갑자기 나오는 대작 12장 |
+| `src/game/sketches-master.ts`, `masterpieces.ts` | 대작 자리에 가끔 끼어드는 명작 3점. 그림은 `scripts/masterpieces.py`가 저작권이 끝난 원작을 참고해 선과 붓질로 새로 그린다 |
 | `src/client/style.css` | 폰 화면. 모든 화면의 기준 |
 | `src/client/wide.css` | 태블릿, 노트북, 데스크톱 배치. 가로 700px, 세로 500px 이상에서만 적용되어 폰에는 영향이 없음 |
 | `src/client/desk.ts` | 넓은 화면의 배경. 색연필로 그린 책상과 미술 도구 |

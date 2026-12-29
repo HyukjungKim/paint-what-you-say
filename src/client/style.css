@@ -62,6 +62,8 @@ button.quiet { min-height: 44px; padding: 4px 8px; margin-left: -8px; border: 0;
 .hero figure:last-child { right: 4%; top: 8%; rotate: 5deg; }
 .home h1 { font-size: clamp(46px, 15vw, 64px); line-height: .95; margin-top: 12px; }
 .lead { color: var(--soft); margin-bottom: 6px; }
+/* 원본에서 앞의 물체는 흰 칠로 뒤를 가린다. 곱하면 흰 칠은 사라지고 종이 결이 그대로 보인다. */
+.sketched { mix-blend-mode: multiply; }
 .message { padding: 10px 14px; border-left: 4px solid var(--red); background: var(--paper); }
 .home form label { display: block; margin: 8px 0 4px; font-size: 15px; color: var(--soft); }
 .home form div { display: flex; gap: 8px; }
