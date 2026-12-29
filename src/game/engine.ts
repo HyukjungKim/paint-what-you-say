@@ -24,6 +24,8 @@ export interface Round {
   inks: Record<number, Stroke[]>;
   /** 자리 번호별 별점 */
   stars: Record<number, number>;
+  /** 결과에 나오는 자리. 공개할 때 정한다. */
+  entrants: number[];
   hits: Hit[];
   scored: Record<number, Scored>;
 }
@@ -68,21 +70,32 @@ export function remember(game: Game, keys: readonly string[]): void {
   game.recent = [...game.recent.filter((k) => !keys.includes(k)), ...keys].slice(-80);
 }
 
-function startRound(game: Game, players: number, seed: number): void {
+/** 접속해 있는 첫 번째 사람이 방장이다. 방장이 끊겨도 방이 멈추지 않는다. */
+export const hostOf = (online: boolean[]) => Math.max(0, online.indexOf(true));
+/** 두 명이면 서로를 기다린다. 세 명 이상이고 둘 넘게 남아 있으면 끊긴 사람 없이도 진행한다. */
+const canGoOn = (online: boolean[]) => online.length > 2 && online.filter(Boolean).length >= MIN_PLAYERS;
+
+function startRound(game: Game, online: boolean[], seed: number): void {
+  const players = online.length;
   const { mode, level } = game.settings;
   const picture = mode === 'sketch' ? pickSketch(makeRng(seed), game.recent) : generatePicture(makeRng(seed), level, game.recent);
   remember(game, [picture.key]);
-  const describer = (game.first + game.rounds.length) % players;
-  game.rounds.push({ picture, describer, opened: false, drawings: {}, inks: {}, stars: {}, hits: [], scored: {} });
+  let describer = (game.first + game.rounds.length) % players;
+  if (canGoOn(online)) while (!online[describer]) describer = (describer + 1) % players;
+  game.rounds.push({ picture, describer, opened: false, drawings: {}, inks: {}, stars: {}, entrants: [], hits: [], scored: {} });
   game.phase = 'draw';
   game.done = [];
   game.ready = [];
   game.clock = game.settings.timed ? { stage: 'main', left: CLOCK.mainMs, endsAt: null } : null;
 }
 
-function reveal(game: Game, players: number): void {
+function reveal(game: Game, online: boolean[]): void {
   const round = current(game);
-  for (const seat of drawersOf(round, players)) {
+  const drawers = drawersOf(round, online.length);
+  // 끊긴 채 아무것도 만들지 않은 사람은 결과에서 뺀다.
+  const present = drawers.filter((s) => online[s] || round.drawings[s]?.length || round.inks[s]?.length);
+  round.entrants = present.length ? present : drawers;
+  for (const seat of round.entrants) {
     round.drawings[seat] ??= [];
     round.inks[seat] ??= [];
     // 손그림은 자동으로 채점하지 않고 함께 별점을 고른다.
@@ -94,19 +107,37 @@ function reveal(game: Game, players: number): void {
   game.ready = [];
 }
 
+/** 끊긴 사람 때문에 막혀 있을 때만 건너뛸 수 있다. */
+export function canSkip(game: Game, online: boolean[]): boolean {
+  if (game.phase !== 'draw' || !canGoOn(online)) return false;
+  const round = current(game);
+  return !online[round.describer] || drawersOf(round, online.length).every((s) => !online[s] || game.done.includes(s));
+}
+
+/** 모두 준비됐으면 다음 라운드나 전시회로 넘어간다. */
+function advance(game: Game, online: boolean[], seed: number): void {
+  if (game.phase !== 'result' || !game.ready.length) return;
+  const { entrants, stars } = current(game);
+  if (game.settings.mode === 'sketch' && entrants.some((s) => !stars[s])) return;
+  const goOn = canGoOn(online);
+  if (online.some((on, s) => (on || !goOn) && !game.ready.includes(s))) return;
+  if (game.rounds.length < ROUNDS) startRound(game, online, seed);
+  else game.phase = 'gallery';
+}
+
 /** 한 사람의 행동을 반영한다. 바뀐 것이 있으면 true. */
 export function act(game: Game, seat: number, online: boolean[], action: Action, now: number, seed: number): boolean {
   const players = online.length;
   if (action.t === 'settings') {
     const { mode, level, timed } = action.settings ?? {};
-    if (game.phase !== 'lobby' || seat !== 0 || !Object.hasOwn(LEVELS, level) || !Object.hasOwn(MODES, mode)) return false;
+    if (game.phase !== 'lobby' || seat !== hostOf(online) || !Object.hasOwn(LEVELS, level) || !Object.hasOwn(MODES, mode)) return false;
     game.settings = { mode, level, timed: timed === true };
     return true;
   }
   if (action.t === 'start') {
-    if (game.phase !== 'lobby' || seat !== 0 || players < MIN_PLAYERS || !online.every(Boolean)) return false;
+    if (game.phase !== 'lobby' || seat !== hostOf(online) || players < MIN_PLAYERS || !online.every(Boolean)) return false;
     game.rounds = [];
-    startRound(game, players, seed);
+    startRound(game, online, seed);
     return true;
   }
   if (action.t === 'again') {
@@ -128,7 +159,7 @@ export function act(game: Game, seat: number, online: boolean[], action: Action,
   if (action.round !== game.rounds.length - 1) return false;
   if (action.t === 'star') {
     const { stars } = action;
-    if (game.phase !== 'result' || game.settings.mode !== 'sketch' || !drawersOf(round, players).includes(action.seat)) return false;
+    if (game.phase !== 'result' || game.settings.mode !== 'sketch' || !round.entrants.includes(action.seat)) return false;
     if (!Number.isInteger(stars) || stars < 1 || stars > STARS.max || round.stars[action.seat] === stars) return false;
     round.stars[action.seat] = stars;
     // 별점이 바뀌면 이미 넘어가려던 사람도 다시 확인한다.
@@ -137,11 +168,14 @@ export function act(game: Game, seat: number, online: boolean[], action: Action,
   }
   if (action.t === 'next') {
     if (game.phase !== 'result' || game.ready.includes(seat)) return false;
-    if (game.settings.mode === 'sketch' && drawersOf(round, players).some((s) => !round.stars[s])) return false;
+    if (game.settings.mode === 'sketch' && round.entrants.some((s) => !round.stars[s])) return false;
     game.ready.push(seat);
-    if (game.ready.length < players) return true;
-    if (game.rounds.length < ROUNDS) startRound(game, players, seed);
-    else game.phase = 'gallery';
+    advance(game, online, seed);
+    return true;
+  }
+  if (action.t === 'skip') {
+    if (!canSkip(game, online)) return false;
+    reveal(game, online);
     return true;
   }
 
@@ -167,7 +201,7 @@ export function act(game: Game, seat: number, online: boolean[], action: Action,
     case 'done': {
       game.done = game.done.filter((s) => s !== seat);
       if (action.done === true) game.done.push(seat);
-      if (drawersOf(round, players).every((s) => game.done.includes(s))) reveal(game, players);
+      if (drawersOf(round, players).every((s) => game.done.includes(s))) reveal(game, online);
       return true;
     }
     case 'tap': {
@@ -188,13 +222,15 @@ export function act(game: Game, seat: number, online: boolean[], action: Action,
 }
 
 /** 시간을 흘리거나 멈춘다. 설명하는 사람과 아직 만드는 사람이 있어야 시간이 흐른다. */
-export function tick(game: Game, online: boolean[], now: number): void {
+export function tick(game: Game, online: boolean[], now: number, seed: number): void {
+  // 기다리던 사람이 끊기면 남은 사람들끼리 넘어간다.
+  advance(game, online, seed);
   const { clock } = game;
   if (game.phase !== 'draw' || !clock) return;
   if (clock.endsAt !== null && now >= clock.endsAt) {
     const late = now - clock.endsAt;
     // 바로 끝내지 않고 마무리할 시간을 준다.
-    if (clock.stage === 'last' || late >= CLOCK.lastMs) return reveal(game, online.length);
+    if (clock.stage === 'last' || late >= CLOCK.lastMs) return reveal(game, online);
     clock.stage = 'last';
     clock.endsAt += CLOCK.lastMs;
   }

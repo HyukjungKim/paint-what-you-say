@@ -90,6 +90,8 @@ export interface ResultView {
 export interface GameView {
   code: string;
   seat: number;
+  /** 설정을 바꾸고 시작하는 자리. 접속해 있는 첫 번째 사람이다. */
+  host: number;
   phase: Phase;
   settings: Settings;
   players: PlayerView[];
@@ -99,6 +101,8 @@ export interface GameView {
   opened: boolean;
   /** 자리를 잃은 기기가 다시 들어오려고 기다리는지 */
   rejoinRequest: boolean;
+  /** 끊긴 사람을 기다리지 않고 공개할 수 있는지 (3명 이상일 때) */
+  canSkip: boolean;
   clock?: ClockView;
   describing?: DescriberView;
   drawing?: DrawerView;
@@ -117,6 +121,8 @@ export type Action =
   | { t: 'done'; round: number; done: boolean }
   | { t: 'tap'; round: number; word: string }
   | { t: 'untap'; round: number }
+  /** 끊긴 사람을 빼고 결과를 공개한다 */
+  | { t: 'skip'; round: number }
   | { t: 'next'; round: number }
   | { t: 'again' };
 
@@ -126,7 +132,7 @@ export type ClientMessage =
   | { t: 'leave' }
   | Action;
 
-export type RefuseReason = 'missing' | 'full' | 'denied';
+export type RefuseReason = 'missing' | 'full' | 'started' | 'denied';
 
 export type ServerMessage =
   | { t: 'joined'; token: string }

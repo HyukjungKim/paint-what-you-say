@@ -1,9 +1,9 @@
 import { FORBIDDEN, STARS } from '../shared/config';
 import type { GameView, ResultView } from '../shared/protocol';
 import type { Stroke } from '../shared/ink';
-import { current, drawersOf, type Game, type Round } from './engine';
+import { canSkip, current, hostOf, type Game, type Round } from './engine';
 
-function resultOf(round: Round, players: number): ResultView {
+function resultOf(round: Round): ResultView {
   const said = round.picture.forbidden
     .map((word) => ({ word, count: round.hits.filter((h) => h.word === word).length }))
     .filter(({ count }) => count > 0);
@@ -17,7 +17,7 @@ function resultOf(round: Round, players: number): ResultView {
     forbidden: round.picture.forbidden,
     said,
     penalty,
-    entries: drawersOf(round, players).map((seat) => {
+    entries: round.entrants.map((seat) => {
       const scored = round.scored[seat] ?? null;
       const stars = round.stars[seat] ?? null;
       const base = scored?.score ?? (stars && stars * STARS.worth);
@@ -36,10 +36,10 @@ export interface Presence {
 /** 그 자리에서 봐도 되는 것만 골라 담는다. 원본은 결과가 나오기 전까지 설명하는 사람에게만 간다. */
 export function viewFor(game: Game, seat: number, presence: Presence, now: number): GameView {
   const round = game.rounds.length ? current(game) : null;
-  const players = presence.characters.length;
   const view: GameView = {
     code: presence.code,
     seat,
+    host: hostOf(presence.online),
     phase: game.phase,
     settings: game.settings,
     players: presence.characters.map((character, i) => ({
@@ -52,6 +52,7 @@ export function viewFor(game: Game, seat: number, presence: Presence, now: numbe
     describer: round?.describer ?? game.first % Math.max(1, presence.characters.length),
     opened: round?.opened ?? false,
     rejoinRequest: presence.rejoinRequest,
+    canSkip: canSkip(game, presence.online),
   };
   if (!round) return view;
   if (game.phase === 'draw') {
@@ -66,8 +67,8 @@ export function viewFor(game: Game, seat: number, presence: Presence, now: numbe
       view.drawing = { words: round.picture.words, pieces: round.drawings[seat] ?? [], taps: round.hits.filter((h) => h.by === seat).length };
     }
   }
-  if (game.phase === 'result') view.result = resultOf(round, players);
-  if (game.phase === 'gallery') view.gallery = game.rounds.map((r) => resultOf(r, players));
+  if (game.phase === 'result') view.result = resultOf(round);
+  if (game.phase === 'gallery') view.gallery = game.rounds.map(resultOf);
   return view;
 }
 

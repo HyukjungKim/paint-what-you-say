@@ -74,7 +74,7 @@ export async function setup(host: Player, guest: Player, options: { mode?: strin
 
 export const reveal = async (page: Page) => {
   await page.getByRole('button', { name: /^다 (만들|그렸)/ }).click();
-  await page.getByRole('button', { name: '공개하기' }).click();
+  await page.locator('[data-reveal]').click();
 };
 
 /** 도화지 좌표를 따라 마우스로 한 획을 긋는다. */

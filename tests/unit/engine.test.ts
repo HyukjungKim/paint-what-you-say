@@ -98,16 +98,16 @@ describe('금지어', () => {
 describe('3분 모드', () => {
   it('그림을 펼쳐야 시간이 흐르고, 끝나면 마무리 20초 뒤에 공개한다', () => {
     const game = start(true);
-    tick(game, both, 0);
+    tick(game, both, 0, 5);
     expect(game.clock!.endsAt).toBeNull();
     run(game, 0, { t: 'open' });
-    tick(game, both, 1000);
-    tick(game, both, 1000 + CLOCK.mainMs);
+    tick(game, both, 1000, 5);
+    tick(game, both, 1000 + CLOCK.mainMs, 5);
     expect(game.phase).toBe('draw');
     expect(viewFor(game, 1, presence, 1000 + CLOCK.mainMs).clock).toEqual({ stage: 'last', remainingMs: CLOCK.lastMs, running: true });
-    tick(game, both, 999 + CLOCK.mainMs + CLOCK.lastMs);
+    tick(game, both, 999 + CLOCK.mainMs + CLOCK.lastMs, 5);
     expect(game.phase).toBe('draw');
-    tick(game, both, 1000 + CLOCK.mainMs + CLOCK.lastMs);
+    tick(game, both, 1000 + CLOCK.mainMs + CLOCK.lastMs, 5);
     expect(game.phase).toBe('result');
     expect(viewFor(game, 1, presence, 0).result!.entries[0].final).toBe(0);
   });
@@ -115,11 +115,11 @@ describe('3분 모드', () => {
   it('한 사람이 끊기면 멈췄다가 돌아오면 이어진다', () => {
     const game = start(true);
     run(game, 0, { t: 'open' });
-    tick(game, both, 0);
-    tick(game, [true, false], 60_000);
-    tick(game, [true, false], 900_000);
+    tick(game, both, 0, 5);
+    tick(game, [true, false], 60_000, 5);
+    tick(game, [true, false], 900_000, 5);
     expect(viewFor(game, 0, presence, 900_000).clock).toEqual({ stage: 'main', remainingMs: 120_000, running: false });
-    tick(game, both, 900_000);
+    tick(game, both, 900_000, 5);
     expect(game.clock!.endsAt).toBe(1_020_000);
   });
 });

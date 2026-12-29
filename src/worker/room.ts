@@ -1,8 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
-import { act, current, newGame, remember, tick, type Game } from '../game/engine';
+import { act, current, drawersOf, hostOf, newGame, remember, tick, type Game } from '../game/engine';
 import { inksFor, viewFor } from '../game/view';
 import { CHARACTERS } from '../shared/characters';
-import { MAX_PLAYERS, NETWORK } from '../shared/config';
+import { MAX_PLAYERS, MIN_PLAYERS, NETWORK } from '../shared/config';
 import type { Stroke } from '../shared/ink';
 import { CLOSE_REFUSED, CLOSE_REPLACED, PING, PONG, type ClientMessage, type RefuseReason, type ServerMessage } from '../shared/protocol';
 import type { Env } from './index';
@@ -38,7 +38,7 @@ export class Room extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
     ctx.blockConcurrencyWhile(async () => {
       this.saved = (await ctx.storage.get<Saved>('room')) ?? null;
-      if (this.saved) await this.restore(this.saved.game);
+      if (this.saved) await this.restore(this.saved);
     });
   }
 
@@ -69,16 +69,24 @@ export class Room extends DurableObject<Env> {
     if (!message || typeof message !== 'object') return;
     if (message.t === 'join') return this.join(ws, message.token, message.recent);
 
-    const seat = this.seatOf(ws);
+    let seat = this.seatOf(ws);
     if (seat < 0 || !this.saved) return;
     this.tag(ws, { ...this.tagOf(ws), since: Date.now() });
     if (message.t === 'admit') return this.admit(message.ok === true);
     if (message.t === 'leave') return this.leave(ws, seat);
 
     const { game } = this.saved;
-    const online = this.presence();
+    let online = this.presence();
+    if (message.t === 'start' && game.phase === 'lobby' && seat === hostOf(online) && online.filter(Boolean).length >= MIN_PLAYERS) {
+      // 대기실에서 끊긴 사람은 빼고 시작한다.
+      this.saved.seats = this.saved.seats.filter((_, i) => online[i]);
+      // 자리는 없어졌는데 소켓만 남아 있으면 끊는다. 다시 접속하면 이미 시작했다고 알려 준다.
+      for (const other of this.ctx.getWebSockets()) if (this.tagOf(other).token && this.seatOf(other) < 0) other.close(4000, 'gone');
+      seat = this.seatOf(ws);
+      online = this.presence();
+    }
     // 시간이 다 됐으면 늦게 온 행동보다 먼저 처리한다.
-    tick(game, online, Date.now());
+    tick(game, online, Date.now(), random());
     const changed = act(game, seat, online, message, Date.now(), random());
     this.saved.touchedAt = Date.now();
     // 그림 조각을 옮기는 동안에는 저장만 하고 아무에게도 알리지 않는다.
@@ -136,7 +144,7 @@ export class Room extends DurableObject<Env> {
     // 빈자리는 없지만 끊긴 사람이 있으면, 남은 사람에게 물어본다.
     const online = this.presence();
     const waiting = this.ctx.getWebSockets().some((s) => s.readyState === WebSocket.OPEN && this.tagOf(s).waiting);
-    if (waiting || online.every(Boolean) || !online.some(Boolean)) return this.refuse(ws, 'full');
+    if (waiting || online.every(Boolean) || !online.some(Boolean)) return this.refuse(ws, seats.length < MAX_PLAYERS ? 'started' : 'full');
     this.tag(ws, { token: null, waiting: true, since: Date.now() });
     this.send(ws, { t: 'waiting' });
     await this.sync();
@@ -212,7 +220,7 @@ export class Room extends DurableObject<Env> {
     if (!this.saved) return;
     const now = Date.now();
     const online = this.presence();
-    tick(this.saved.game, online, now);
+    tick(this.saved.game, online, now, random());
     await this.save();
     if (!this.saved) return;
 
@@ -249,12 +257,13 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(next);
   }
 
-  private async restore(game: Game): Promise<void> {
+  private async restore({ game, seats }: Saved): Promise<void> {
     // 손그림이 생기기 전에 만든 방도 이어서 할 수 있게 한다.
     game.settings.mode ??= 'pieces';
     for (const round of game.rounds) {
       round.inks = {};
       round.stars ??= {};
+      round.entrants ??= drawersOf(round, seats.length);
     }
     for (const [key, strokes] of await this.ctx.storage.list<Stroke[]>({ prefix: 'ink:' })) {
       const [, round, seat] = key.split(':').map(Number);

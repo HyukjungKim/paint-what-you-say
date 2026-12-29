@@ -120,7 +120,7 @@ test('같은 브라우저의 창 두 개도 서로 다른 자리에 앉고, 꽉 
 
   const c = await newPlayer(browser);
   await c.page.goto(`/?room=${code}`);
-  await expect(c.page.locator('.message')).toContainText('다 찬 방');
+  await expect(c.page.locator('.message')).toContainText('이미 시작한 방');
   // 자리를 잃은 기기는 남은 사람이 허락하면 들어온다.
   await b.page.close();
   await c.page.goto(`/?room=${code}`);

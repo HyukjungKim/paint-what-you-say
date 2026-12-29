@@ -1,7 +1,6 @@
 /** 게임 수치는 모두 여기에서 고친다. */
 export const MIN_PLAYERS = 2;
-/** 3단계에서 6으로 늘린다. */
-export const MAX_PLAYERS = 2;
+export const MAX_PLAYERS = 6;
 export const ROUNDS = 6;
 
 export const MODES = {

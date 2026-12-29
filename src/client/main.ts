@@ -4,7 +4,7 @@ import '@fontsource/gowun-dodum/korean-400.css';
 import '@fontsource/gowun-dodum/latin-400.css';
 import './style.css';
 import { CHARACTERS } from '../shared/characters';
-import { FORBIDDEN, LEVELS, MIN_PLAYERS, MODES, ROUNDS, STARS, type Level, type Mode } from '../shared/config';
+import { FORBIDDEN, LEVELS, MAX_PLAYERS, MIN_PLAYERS, MODES, ROUNDS, STARS, type Level, type Mode } from '../shared/config';
 import type { Stroke } from '../shared/ink';
 import type { ClientMessage, EntryView, GameView, RefuseReason, ResultView, ServerMessage } from '../shared/protocol';
 import { describe, type Piece } from '../shared/shapes';
@@ -34,6 +34,8 @@ const inks = new Map<string, Stroke[]>();
 let sendTimer = 0;
 /** 공개하기를 눌렀지만 끊겨서 아직 전하지 못한 라운드 */
 let revealing = -1;
+/** 결과 화면에서 자세히 보고 있는 사람 */
+let chosen = -1;
 let closing = 0;
 
 const nameOf = (v: GameView, seat: number) => CHARACTERS[v.players[seat].character].name;
@@ -163,6 +165,7 @@ function home(message = ''): void {
 const REFUSED: Record<RefuseReason, string> = {
   missing: '없는 방이에요. 번호를 다시 확인해 주세요.',
   full: '이미 사람이 다 찬 방이에요.',
+  started: '이미 시작한 방이에요. 이번 판이 끝나면 들어올 수 있어요.',
   denied: '방에 있는 사람이 들어오기를 거절했어요.',
 };
 
@@ -245,12 +248,19 @@ function showNotice(): void {
   if (!connected) html = '<span>연결이 끊겼어요. 다시 잇는 중이에요.</span>';
   else if (view.rejoinRequest)
     html = '<span>다른 기기가 끊긴 자리로 들어오려고 해요.</span><button type="button" data-no>거절</button><button type="button" class="primary" data-yes>허락</button>';
-  else if (gone.length) html = `<span>${gone.map((p) => nameOf(view!, p.seat)).join(', ')} 연결이 끊겼어요. 돌아오면 이어서 할 수 있어요.</span>`;
+  else if (gone.length) html = `<span>${gone.map((p) => nameOf(view!, p.seat)).join(', ')} 연결이 끊겼어요. 돌아오면 이어서 할 수 있어요.</span>${view.canSkip ? '<button type="button" data-skip>빼고 공개하기</button>' : ''}`;
   notice.hidden = !html;
   if (notice.dataset.html === html) return;
   notice.dataset.html = html;
   notice.innerHTML = html;
   $('[data-yes]', notice)?.addEventListener('click', () => send({ t: 'admit', ok: true }));
+  $('[data-skip]', notice)?.addEventListener('click', () => {
+    openSheet('<h2>끊긴 사람을 빼고 공개할까요?</h2><p>모두의 그림이 지금 모습 그대로 공개돼요. 끊긴 사람은 돌아와서 다시 낄 수 있어요.</p><div class="row"><button type="button" data-close>기다리기</button><button type="button" class="primary" data-skip-yes>공개하기</button></div>');
+    $('[data-skip-yes]', sheet)!.addEventListener('click', () => {
+      closeSheet();
+      send({ t: 'skip', round: view!.round });
+    });
+  });
   $('[data-no]', notice)?.addEventListener('click', () => send({ t: 'admit', ok: false }));
 }
 
@@ -337,11 +347,11 @@ async function invite(): Promise<void> {
 }
 
 function patchLobby(v: GameView): void {
-  const host = v.seat === 0;
+  const host = v.seat === v.host;
   $('[data-code]')!.textContent = v.code;
   $('[data-people]')!.innerHTML =
-    v.players.map((p, i) => `<li class="${p.online ? '' : 'off'}">${badge(p.character, [i === v.seat ? '나' : '', i === 0 ? '방장' : '', p.online ? '' : '연결 끊김'].filter(Boolean).join(', '))}</li>`).join('') +
-    (v.players.length < MIN_PLAYERS ? '<li class="empty">친구를 기다리는 중</li>' : '');
+    v.players.map((p, i) => `<li class="${p.online ? '' : 'off'}">${badge(p.character, [i === v.seat ? '나' : '', i === v.host ? '방장' : '', p.online ? '' : '연결 끊김'].filter(Boolean).join(', '))}</li>`).join('') +
+    (v.players.length < MAX_PLAYERS ? `<li class="empty">${v.players.length < MIN_PLAYERS ? '친구를 기다리는 중' : `${MAX_PLAYERS}명까지 함께해요`}</li>` : '');
   $('[data-level]')!.hidden = v.settings.mode === 'sketch';
   app.querySelectorAll<HTMLInputElement>('[name=level], [name=mode]').forEach((input) => {
     input.checked = input.value === v.settings[input.name as 'level' | 'mode'];
@@ -351,9 +361,10 @@ function patchLobby(v: GameView): void {
   timed.checked = v.settings.timed;
   timed.disabled = !host;
   const start = $<HTMLButtonElement>('[data-start]')!;
-  const enough = v.players.length >= MIN_PLAYERS && v.players.every((p) => p.online);
+  const here = v.players.filter((p) => p.online).length;
+  const enough = here >= MIN_PLAYERS;
   start.disabled = !host || !enough;
-  start.textContent = !enough ? '두 명이 모이면 시작할 수 있어요' : host ? '시작하기' : '방장이 시작하기를 기다려요';
+  start.textContent = !enough ? '두 명이 모이면 시작할 수 있어요' : host ? (here > MIN_PLAYERS || here < v.players.length ? `${here}명이서 시작하기` : '시작하기') : '방장이 시작하기를 기다려요';
 }
 
 const bar = (v: GameView, role: string) =>
@@ -380,7 +391,7 @@ function mountDrawer(v: GameView): void {
   const sketch = v.settings.mode === 'sketch';
   revealing = -1;
   app.className = 'play drawer';
-  app.innerHTML = `${bar(v, sketch ? '듣고 똑같이 그리기' : '듣고 똑같이 만들기')}<main></main>
+  app.innerHTML = `${bar(v, sketch ? '듣고 똑같이 그리기' : '듣고 똑같이 만들기')}<main></main><p class="status" data-status hidden></p>
     <footer><button type="button" class="alarm" data-words>금지어 들었어요</button><button type="button" class="primary" data-done>${sketch ? '다 그렸어요' : '다 만들었어요'}</button></footer>`;
   pad = sketch
     ? new Sketch(inks.get(`${v.round}:${v.seat}`) ?? [], changed, () => toast('도화지가 꽉 찼어요. 되돌리기로 자리를 만들어 주세요'))
@@ -406,7 +417,17 @@ function mountDrawer(v: GameView): void {
     );
   });
   $('[data-done]')!.addEventListener('click', () => {
-    openSheet(`<h2>원본을 공개할까요?</h2><p>${pad!.empty ? `아직 도화지가 비어 있어요.${sketch ? '' : ' 이대로면 0점이에요.'}` : '공개하면 더 고칠 수 없어요.'}</p><div class="row"><button type="button" data-close>${sketch ? '더 그리기' : '더 만들기'}</button><button type="button" class="primary" data-reveal>공개하기</button></div>`);
+    const now = view!;
+    if (now.players[now.seat].done) {
+      send({ t: 'done', round: now.round, done: false });
+      pad!.resend();
+      flush();
+      return;
+    }
+    // 마지막 사람이 끝내면 바로 공개된다.
+    const last = others(now).every((p) => p.seat === now.describer || p.done);
+    const blank = pad!.empty ? `아직 도화지가 비어 있어요.${sketch ? '' : ' 이대로면 0점이에요.'} ` : '';
+    openSheet(`<h2>${last ? '원본을 공개할까요?' : sketch ? '다 그렸나요?' : '다 만들었나요?'}</h2><p>${blank}${last ? '공개하면 더 고칠 수 없어요.' : '모두 끝나면 원본을 공개해요. 그 전에는 다시 고칠 수 있어요.'}</p><div class="row"><button type="button" data-close>${sketch ? '더 그리기' : '더 만들기'}</button><button type="button" class="primary" data-reveal>${last ? '공개하기' : '다 했어요'}</button></div>`);
     $('[data-reveal]', sheet)!.addEventListener('click', () => {
       closeSheet();
       revealing = view!.round;
@@ -417,6 +438,16 @@ function mountDrawer(v: GameView): void {
 
 function patchStatus(v: GameView): void {
   const status = $('[data-status]');
+  if (v.drawing) {
+    const mine = v.players[v.seat].done;
+    app.classList.toggle('finished', mine);
+    $('.editor')!.toggleAttribute('inert', mine);
+    $('[data-done]')!.textContent = mine ? '다시 고치기' : v.settings.mode === 'sketch' ? '다 그렸어요' : '다 만들었어요';
+    const left = others(v).filter((p) => p.seat !== v.describer && !p.done).map((p) => nameOf(v, p.seat));
+    status!.hidden = v.players.length < 3;
+    status!.textContent = mine ? `${left.join(', ')} 기다리는 중` : left.length < v.players.length - 2 ? `${v.players.length - 1}명 중 ${v.players.filter((p) => p.done).length}명이 끝냈어요` : `${v.players.length - 1}명이 같은 설명을 듣고 있어요`;
+    return;
+  }
   if (status)
     status.textContent = others(v)
       .map((p) => `${nameOf(v, p.seat)}: ${!p.online ? '연결 끊김' : p.done ? '다 했어요' : v.settings.mode === 'sketch' ? '그리는 중' : '만드는 중'}`)
@@ -474,18 +505,48 @@ function fillInks(root: HTMLElement): void {
   root.querySelectorAll<HTMLCanvasElement>('[data-ink]').forEach((canvas) => paint(canvas, inks.get(canvas.dataset.ink!) ?? []));
 }
 
+const finalOf = (entry: EntryView) => entry.final ?? 0;
+const best = (r: ResultView) => r.entries.reduce((a, b) => (finalOf(b) > finalOf(a) ? b : a));
+const chosenEntry = (r: ResultView) => r.entries.find((e) => e.seat === chosen) ?? r.entries[0];
+
 function mountResult(v: GameView, r: ResultView): void {
   rememberPicture(r.key);
-  const entry = r.entries.find((e) => e.seat === v.seat) ?? r.entries[0];
+  // 만든 사람은 자기 그림부터, 설명한 사람은 가장 닮은 그림부터 본다.
+  chosen = (r.entries.find((e) => e.seat === v.seat) ?? best(r)).seat;
+  app.className = 'result';
+  app.innerHTML = `${bar(v, '결과')}
+    <main>
+      <h2 class="title">${r.title}</h2>
+      ${
+        r.entries.length > 1
+          ? `<ul class="strip">${r.entries.map((e) => `<li><button type="button" data-entry="${e.seat}"><span class="paper">${artwork(r, v.round, e)}</span><b>${nameOf(v, e.seat)}</b><small data-label="${e.seat}"></small></button></li>`).join('')}</ul>`
+          : ''
+      }
+      <section class="detail" data-detail></section>
+      <p class="said">금지어: ${r.forbidden.map((w) => `<b>${w}</b>`).join(', ')}<br />${r.said.length ? r.said.map((s) => `"${s.word}" ${s.count}번`).join(', ') + ' 말했어요.' : '한 번도 말하지 않았어요.'}</p>
+    </main>
+    <footer><p data-ready></p><button type="button" class="primary" data-next>${v.round + 1 < ROUNDS ? '다음 라운드' : '전시회 보기'}</button></footer>`;
+  $('[data-exit]')!.addEventListener('click', leave);
+  $('[data-next]')!.addEventListener('click', () => send({ t: 'next', round: view!.round }));
+  app.querySelectorAll<HTMLButtonElement>('[data-entry]').forEach((b) =>
+    b.addEventListener('click', () => {
+      chosen = Number(b.dataset.entry);
+      mountDetail(view!, view!.result!);
+      patchResult(view!, view!.result!);
+    }),
+  );
+  mountDetail(v, r);
+}
+
+/** 고른 한 사람의 그림을 원본과 비교한다. */
+function mountDetail(v: GameView, r: ResultView): void {
+  const entry = chosenEntry(r);
   const { scored, pieces } = entry;
   const worst = scored && scored.worst !== null ? scored.pieces[scored.worst] : null;
   const sourceRing = worst ? ring(r.source[scored!.worst!]) : '';
   const drawnRing = worst && worst.drawn !== null ? ring(pieces[worst.drawn]) : '';
   const over = !scored;
-  app.className = 'result';
-  app.innerHTML = `${bar(v, '결과')}
-    <main>
-      <h2 class="title">${r.title}</h2>
+  $('[data-detail]')!.innerHTML = `
       ${scored ? '<p class="score" data-score></p>' : ''}
       <div class="tabs" role="group" aria-label="보는 방법"><button type="button" data-mode="side" aria-pressed="${!over}">나란히 보기</button><button type="button" data-mode="over" aria-pressed="${over}">겹쳐 보기</button></div>
       <div class="side" data-side ${over ? 'hidden' : ''}>
@@ -503,13 +564,8 @@ function mountResult(v: GameView, r: ResultView): void {
           : `<section class="rating"><h3>얼마나 닮았는지 의논해서 별점을 골라 주세요</h3>
         <div role="group" aria-label="별점">${Array.from({ length: STARS.max }, (_, i) => `<button type="button" data-star="${i + 1}" aria-label="별 ${i + 1}개"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 5l5.800 12.400 13.400 1.700-9.900 9.300 2.600 13.400L24 35.200 12.100 41.800l2.600-13.400-9.900-9.300 13.400-1.700z"/></svg></button>`).join('')}</div>
         <p class="score" data-score></p></section>`
-      }
-      <p class="said">금지어: ${r.forbidden.map((w) => `<b>${w}</b>`).join(', ')}<br />${r.said.length ? r.said.map((s) => `"${s.word}" ${s.count}번`).join(', ') + ' 말했어요.' : '한 번도 말하지 않았어요.'}</p>
-    </main>
-    <footer><p data-ready></p><button type="button" class="primary" data-next>${v.round + 1 < ROUNDS ? '다음 라운드' : '전시회 보기'}</button></footer>`;
+      }`;
   fillInks(app);
-  $('[data-exit]')!.addEventListener('click', leave);
-  $('[data-next]')!.addEventListener('click', () => send({ t: 'next', round: view!.round }));
   app.querySelectorAll<HTMLButtonElement>('[data-star]').forEach((b) =>
     b.addEventListener('click', () => send({ t: 'star', round: view!.round, seat: entry.seat, stars: Number(b.dataset.star) })),
   );
@@ -534,7 +590,12 @@ function mountResult(v: GameView, r: ResultView): void {
 }
 
 function patchResult(v: GameView, r: ResultView): void {
-  const entry = r.entries.find((e) => e.seat === v.seat) ?? r.entries[0];
+  const entry = chosenEntry(r);
+  for (const e of r.entries) {
+    const label = $(`[data-label="${e.seat}"]`);
+    if (label) label.textContent = e.final === null ? '별점 없음' : scoreLabel(e);
+    $(`[data-entry="${e.seat}"]`)?.setAttribute('aria-pressed', String(e.seat === entry.seat));
+  }
   const base = entry.scored?.score ?? (entry.stars ?? 0) * STARS.worth;
   $('[data-score]')!.innerHTML =
     entry.final === null
@@ -545,19 +606,17 @@ function patchResult(v: GameView, r: ResultView): void {
     b.setAttribute('aria-pressed', String(Number(b.dataset.star) === entry.stars));
   });
   const mine = v.players[v.seat].ready;
-  const unrated = r.entries.some((e) => e.final === null);
+  const rated = r.entries.filter((e) => e.final !== null).length;
+  const unrated = rated < r.entries.length;
   $<HTMLButtonElement>('[data-next]')!.disabled = mine || unrated;
-  const waiting = others(v).filter((p) => !p.ready).map((p) => nameOf(v, p.seat));
-  $('[data-ready]')!.textContent = unrated ? '별점을 고르면 넘어갈 수 있어요' : mine ? `${waiting.join(', ')} 기다리는 중` : waiting.length < v.players.length - 1 ? '상대는 준비됐어요' : '';
+  const waiting = others(v).filter((p) => !p.ready && (p.online || v.players.length < 3)).map((p) => nameOf(v, p.seat));
+  $('[data-ready]')!.textContent = unrated ? (r.entries.length > 1 ? `모든 그림에 별점을 주면 넘어갈 수 있어요 (${rated}/${r.entries.length})` : '별점을 고르면 넘어갈 수 있어요') : mine ? `${waiting.join(', ')} 기다리는 중` : v.players.length > 2 ? (v.players.some((p) => p.ready) ? `${v.players.filter((p) => p.ready).length}명이 준비됐어요` : '') : waiting.length ? '' : '상대는 준비됐어요';
 }
-
-const finalOf = (entry: EntryView) => entry.final ?? 0;
-const best = (r: ResultView) => r.entries.reduce((a, b) => (finalOf(b) > finalOf(a) ? b : a));
 
 const scoreLabel = (entry: EntryView) => `${entry.stars ? `별 ${entry.stars}개, ` : ''}${finalOf(entry)}점`;
 
-function finale(average: number): string {
-  if (average >= 90) return '눈을 바꿔 낀 게 분명한 두 사람';
+function finale(average: number, players: number): string {
+  if (average >= 90) return players > 2 ? '눈을 나눠 낀 게 분명한 사람들' : '눈을 바꿔 낀 게 분명한 두 사람';
   if (average >= 70) return '말이 꽤 잘 통하는 화실';
   if (average >= 45) return '원작보다 재미있어진 전시회';
   return '아무도 못 말리는 새로운 화풍';
@@ -570,8 +629,8 @@ function mountGallery(v: GameView, rounds: ResultView[]): void {
   app.innerHTML = `
     <main>
       <header><button type="button" class="quiet" data-exit>나가기</button></header>
-      <h1>${finale(average)}</h1>
-      <p class="score">평균 <strong>${average}</strong>점</p>
+      <h1>${finale(average, v.players.length)}</h1>
+      <p class="score">평균 <strong>${average}</strong>점${v.players.length > 2 ? '<small class="hint">라운드마다 가장 닮은 그림을 걸었어요</small>' : ''}</p>
       <ol class="wall">${rounds
         .map(
           (r, i) => `<li><button type="button" data-round="${i}" aria-label="${r.title}, ${scoreLabel(best(r))}, 크게 보기">
@@ -586,14 +645,14 @@ function mountGallery(v: GameView, rounds: ResultView[]): void {
   app.querySelectorAll<HTMLButtonElement>('[data-round]').forEach((b) =>
     b.addEventListener('click', () => {
       const r = rounds[Number(b.dataset.round)];
-      openSheet(`<h2>${r.title}</h2><div class="side"><figure><div class="paper">${original(r, { label: '원본' })}</div><figcaption>원본</figcaption></figure><figure><div class="paper">${artwork(r, Number(b.dataset.round), best(r), { label: '만든 그림' })}</div><figcaption>${nameOf(v, best(r).seat)}의 그림</figcaption></figure></div><button type="button" data-close>닫기</button>`);
+      openSheet(`<h2>${r.title}</h2><div class="side"><figure><div class="paper">${original(r, { label: '원본' })}</div><figcaption>원본</figcaption></figure>${[...r.entries].sort((a, b) => finalOf(b) - finalOf(a)).map((e) => `<figure><div class="paper">${artwork(r, Number(b.dataset.round), e, { label: '만든 그림' })}</div><figcaption>${nameOf(v, e.seat)}${r.entries.length > 1 ? ` ${finalOf(e)}점` : '의 그림'}</figcaption></figure>`).join('')}</div><button type="button" data-close>닫기</button>`);
       fillInks(sheet);
     }),
   );
   fillInks(app);
   // 아이폰은 누른 직후에만 공유 창을 열 수 있어서 이미지를 미리 만들어 둔다.
   const save = $<HTMLButtonElement>('[data-save]')!;
-  galleryImage(rounds.map((r, i) => ({ title: r.title, label: scoreLabel(best(r)), source: r.svg ?? r.source, art: r.svg ? (inks.get(`${i}:${best(r).seat}`) ?? []) : best(r).pieces, sketch: !!r.svg })), finale(average), average).then(
+  galleryImage(rounds.map((r, i) => ({ title: r.title, label: scoreLabel(best(r)), source: r.svg ?? r.source, art: r.svg ? (inks.get(`${i}:${best(r).seat}`) ?? []) : best(r).pieces, sketch: !!r.svg })), finale(average, v.players.length), average).then(
     (blob) => {
       save.disabled = false;
       save.addEventListener('click', () => void saveImage(blob, toast));
