@@ -89,4 +89,9 @@ export async function stroke(page: Page, points: [number, number][]): Promise<vo
 
 /** 도화지의 한 점에 색이 묻어 있는지 */
 export const inked = (page: Page, selector: string, x: number, y: number) =>
-  page.locator(selector).first().evaluate((c, [px, py]) => (c as HTMLCanvasElement).getContext('2d')!.getImageData(px, py, 1, 1).data[3] > 100, [x, y]);
+  page.locator(selector).first().evaluate((el, [px, py]) => {
+    const c = el as HTMLCanvasElement;
+    // 넓은 화면의 도화지는 더 촘촘하다.
+    const fine = c.width / 800;
+    return c.getContext('2d')!.getImageData(px * fine, py * fine, 1, 1).data[3] > 100;
+  }, [x, y]);

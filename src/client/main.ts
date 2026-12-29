@@ -3,6 +3,7 @@ import '@fontsource/gaegu/latin-700.css';
 import '@fontsource/gowun-dodum/korean-400.css';
 import '@fontsource/gowun-dodum/latin-400.css';
 import './style.css';
+import './wide.css';
 import { CHARACTERS } from '../shared/characters';
 import { FORBIDDEN, LEVELS, MAX_PLAYERS, MIN_PLAYERS, MODES, ROUNDS, STARS, type Level, type Mode } from '../shared/config';
 import type { Stroke } from '../shared/ink';
@@ -310,13 +311,13 @@ function mountLobby(v: GameView): void {
   app.innerHTML = `
     <main>
       <header><button type="button" class="quiet" data-exit>나가기</button></header>
-      ${
+      <div class="column">${
         v.solo
           ? '<section class="solo"><h1>혼자 해 보기</h1><p>원본을 잘 본 다음, 덮고 기억해서 똑같이 만들어요. 여기서 본 그림은 다음에 만드는 방에서 되도록 빼 드려요.</p></section>'
           : `<section class="ticket paper"><p>방 번호</p><strong data-code></strong><button type="button" data-invite>초대 링크 보내기</button></section>
       <ul class="people" data-people></ul>`
-      }
-      <fieldset class="modes"><legend>놀이 방법</legend>
+      }</div>
+      <div class="column"><fieldset class="modes"><legend>놀이 방법</legend>
         ${(Object.keys(MODES) as Mode[]).map((m) => `<label><input type="radio" name="mode" value="${m}" /><span><b>${MODES[m].label}</b><small>${MODES[m].hint}</small></span></label>`).join('')}
       </fieldset>
       <fieldset data-level><legend>난이도</legend>
@@ -328,7 +329,7 @@ function mountLobby(v: GameView): void {
         <li>금지어를 말하면 한 번에 5점이 깎여요. 듣는 사람이 눌러서 기록해요.</li>
         <li>질문은 마음껏 해도 돼요. ${ROUNDS}라운드 동안 번갈아 설명해요.</li>
       </ol>`}
-      <footer><button type="button" class="primary" data-start></button></footer>
+      <footer><button type="button" class="primary" data-start></button></footer></div>
     </main>`;
   $('[data-exit]')!.addEventListener('click', leave);
   $('[data-invite]')?.addEventListener('click', invite);

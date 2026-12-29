@@ -8,6 +8,8 @@ import { guides } from './render';
 /** 한 메시지에 담는 점의 수 */
 const CHUNK = 3_000;
 const STEP = 5;
+/** 넓은 화면에서는 도화지가 커지므로 더 촘촘하게 그린다. wide.css의 조건과 같다. */
+const WIDE = '(min-width: 700px) and (min-height: 500px)';
 
 const clamp = (v: number, max: number) => Math.round(Math.max(0, Math.min(max, v)));
 
@@ -16,7 +18,7 @@ export class Sketch implements Pad {
   readonly el = document.createElement('div');
   private pen = 0;
   private width = 0;
-  private live: { id: number; stroke: Stroke } | null = null;
+  private live: { id: number; touch: boolean; stroke: Stroke } | null = null;
   /** 서버와 똑같은 앞쪽 획의 수 */
   private same: number;
   /** 서버에 있는 획의 수 */
@@ -30,8 +32,9 @@ export class Sketch implements Pad {
     this.same = this.there = strokes.length;
     this.points = countPoints(strokes);
     this.el.className = 'editor sketch';
+    const fine = matchMedia(WIDE).matches ? 2 : 1;
     this.el.innerHTML = `
-      <div class="board"><div class="paper"><svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${guides}</svg><canvas width="${W}" height="${H}" role="img" aria-label="내 도화지"></canvas></div></div>
+      <div class="board"><div class="paper"><svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${guides}</svg><canvas width="${W * fine}" height="${H * fine}" role="img" aria-label="내 도화지"></canvas></div></div>
       <div class="pens" role="toolbar" aria-label="그리기 도구">
         ${PENS.map((p, i) => `<button type="button" class="pen" data-pen="${i}" aria-label="${p.name} 펜" style="--c:${p.color}"><i></i></button>`).join('')}
         <button type="button" data-pen="${ERASER}" aria-label="지우개">${icon('eraser')}</button>
@@ -102,16 +105,21 @@ export class Sketch implements Pad {
 
   private down(e: PointerEvent): void {
     e.preventDefault();
+    // 애플펜슬보다 손바닥이 먼저 닿았으면, 손바닥이 그은 것을 지우고 펜으로 그린다.
+    if (e.pointerType === 'pen' && this.live?.touch) {
+      this.live = null;
+      paint(this.canvas, this.strokes);
+    }
     // 두 번째 손가락이나 손바닥은 무시한다.
     if (this.live || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (this.strokes.length >= INK_LIMIT.strokes || this.points >= INK_LIMIT.points - 2) return this.onFull();
     this.canvas.setPointerCapture(e.pointerId);
-    this.start(e.pointerId, this.spot(e));
+    this.start(e, this.spot(e));
   }
 
-  private start(id: number, at: [number, number]): void {
+  private start(e: PointerEvent, at: [number, number]): void {
     const stroke = { id: crypto.getRandomValues(new Uint32Array(1))[0], pen: this.pen, width: this.width, points: [...at] };
-    this.live = { id, stroke };
+    this.live = { id: e.pointerId, touch: e.pointerType === 'touch', stroke };
     this.trace();
   }
 
@@ -130,7 +138,7 @@ export class Sketch implements Pad {
       if (points.length / 2 >= INK_LIMIT.perStroke) {
         // 아주 긴 획은 끊어서 이어 그린다.
         this.finish();
-        this.start(e.pointerId, [x, y]);
+        this.start(e, [x, y]);
       }
     }
     this.trace();
