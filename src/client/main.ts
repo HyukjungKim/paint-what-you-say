@@ -11,10 +11,13 @@ import type { ClientMessage, EntryView, GameView, RefuseReason, ResultView, Serv
 import { describe, type Piece } from '../shared/shapes';
 import { Editor } from './editor';
 import { galleryImage, saveImage } from './gallery';
+import { icon } from './icons';
 import { connect, currentRoom, forgetCurrent, forgetLast, lastRoom, remember, rememberPicture, type Link } from './net';
 import type { Pad } from './pad';
 import { WIDE, desk } from './desk';
 import { paint, penDefs } from './pens';
+import { CREDIT } from './sounds';
+import { choose, lift, music, note, play, sounding, ticking, tune3 } from './sound';
 import { inkDefs, picture, ring, sketchPicture } from './render';
 import { Sketch } from './sketch';
 
@@ -85,6 +88,55 @@ document.addEventListener('keydown', (e) => {
   $<HTMLButtonElement>(undo ? '[data-tool=undo], [data-undo]' : '[data-tool=trash]')?.click();
 });
 
+/* ---------- 소리 ---------- */
+
+const soundButton = () => {
+  const { effects, music: song } = sounding();
+  return `<button type="button" class="quiet sound" data-sound aria-label="소리 설정">${icon(effects || song ? 'sound' : 'silent')}</button>`;
+};
+/** 나가기와 소리 설정. 화면마다 왼쪽 위에 둔다. */
+const exits = () => `<nav><button type="button" class="quiet" data-exit>나가기</button>${soundButton()}</nav>`;
+
+document.addEventListener('click', (e) => {
+  if (!(e.target as Element).closest?.('[data-sound]')) return;
+  const now = sounding();
+  const row = (key: string, on: boolean, name: string, note: string) =>
+    `<label class="switch"><input type="checkbox" data-hear="${key}" ${on ? 'checked' : ''} /><span><b>${name}</b><small>${note}</small></span></label>`;
+  openSheet(`<h2>소리</h2>${row('effects', now.effects, '효과음', '연필, 종이, 버튼, 시계 소리')}${row('music', now.music, '노래', '대기실과 전시회에서만 나와요. 한자리에서 할 때는 한 대만 켜는 게 좋아요')}<p class="credit">${CREDIT}</p><button type="button" data-close>닫기</button>`);
+  sheet.querySelectorAll<HTMLInputElement>('[data-hear]').forEach((input) =>
+    input.addEventListener('change', () => {
+      choose({ [input.dataset.hear!]: input.checked });
+      document.querySelectorAll('[data-sound]').forEach((b) => (b.outerHTML = soundButton()));
+    }),
+  );
+});
+
+/** 화면이 바뀔 때 나는 소리 */
+function soundScene(v: GameView, before: GameView | null): void {
+  // 다시 들어왔을 때는 지나간 소리를 내지 않는다.
+  if (!before || before.code !== v.code) return;
+  if (v.phase === 'draw') {
+    if (before.phase !== 'draw' || before.round !== v.round) {
+      play(v.round ? 'turn' : 'bell');
+      if (v.epic) play('magic', { late: 350 });
+    } else if (v.opened && !before.opened && v.describing) play('turn');
+    else if (v.drawing && !before.drawing) play('turn', { rate: 0.85 });
+  } else if (v.phase === 'result') {
+    play('tear');
+    const { entries } = v.result!;
+    // 자동으로 채점한 점수만 바로 안다. 손그림은 별점을 고를 때 소리가 난다.
+    if (entries.some((e) => e.scored)) cheer(finalOf(best(v.result!)), 450);
+  } else if (v.phase === 'gallery') play('clap', { late: 250 });
+}
+
+/** 점수에 어울리는 소리 */
+function cheer(score: number, late: number): void {
+  window.setTimeout(() => {
+    if (score >= 80) play('clap');
+    tune3(score >= 80 ? [0, 4, 7, 12] : score >= 50 ? [0, 4, 7] : [7, 3, 0], score >= 50 ? 110 : 220);
+  }, late);
+}
+
 /* ---------- 화면 고정 ---------- */
 
 // 아이폰은 user-scalable=no를 무시하므로 확대 동작을 직접 막는다.
@@ -132,6 +184,9 @@ function home(message = ''): void {
   link = null;
   view = null;
   pad = null;
+  lift();
+  music(false, false);
+  ticking(false);
   inks.clear();
   screen = 'home';
   notice.hidden = true;
@@ -140,6 +195,7 @@ function home(message = ''): void {
   app.className = 'home';
   app.innerHTML = `
     <main>
+      ${soundButton()}
       <div class="hero" aria-hidden="true">
         <figure class="paper">${picture(HERO)}</figure>
         <figure class="paper">${picture(HERO_COPY)}</figure>
@@ -222,6 +278,23 @@ function fillArts(v: GameView): void {
   v.gallery?.forEach((r, i) => fill(i, r));
 }
 
+/** 서버에서 온 변화를 소리로 알린다. */
+function heard(v: GameView, before: GameView | null): void {
+  music(v.phase === 'lobby' || v.phase === 'gallery', v.seat === v.host);
+  soundScene(v, before);
+  if (!before || before.phase !== v.phase || before.round !== v.round) return;
+  if (v.phase === 'lobby' && v.players.length > before.players.length) play('knock');
+  if (v.phase === 'draw' && v.players.some((p, i) => p.done && !before.players[i]?.done)) note(7);
+  if (v.phase === 'result') {
+    // 누가 눌렀든 별이 차오르는 만큼 음이 올라간다.
+    const rated = v.result!.entries.find((e) => e.stars && e.stars !== before.result?.entries.find((b) => b.seat === e.seat)?.stars);
+    if (rated) {
+      tune3([0, 2, 4, 7, 12].slice(0, rated.stars!), 90);
+      if (rated.stars === STARS.max) play('clap', { late: 480 });
+    }
+  }
+}
+
 function onMessage(message: ServerMessage): void {
   if (message.t === 'refused') {
     forgetCurrent();
@@ -241,8 +314,10 @@ function onMessage(message: ServerMessage): void {
     if (pad instanceof Sketch && view?.phase === 'draw' && view.round === message.round) pad.merge(message.strokes);
     return;
   }
+  const before = view;
   view = message.view;
   fillArts(view);
+  heard(view, before);
   viewAt = Date.now();
   render(view);
 }
@@ -298,7 +373,10 @@ function render(v: GameView): void {
     screen = key;
     closeSheet();
     toastBox.classList.remove('on');
-    if (!drawing) pad = null;
+    if (!drawing) {
+      pad = null;
+      lift();
+    }
     window.scrollTo(0, 0);
     if (v.phase === 'lobby') mountLobby(v);
     else if (v.phase === 'result') mountResult(v, v.result!);
@@ -333,7 +411,7 @@ function mountLobby(v: GameView): void {
   app.className = 'lobby';
   app.innerHTML = `
     <main>
-      <header><button type="button" class="quiet" data-exit>나가기</button></header>
+      <header>${exits()}</header>
       <div class="column">${
         v.solo
           ? '<section class="solo"><h1>혼자 해 보기</h1><p>원본을 잘 본 다음, 덮고 기억해서 똑같이 만들어요. 여기서 본 그림은 다음에 만드는 방에서 되도록 빼 드려요.</p></section>'
@@ -400,7 +478,7 @@ function patchLobby(v: GameView): void {
 }
 
 const bar = (v: GameView, role: string) =>
-  `<header class="bar"><button type="button" class="quiet" data-exit>나가기</button><p><b>${v.round + 1}/${ROUNDS}</b> ${role}</p><time data-clock hidden></time></header>`;
+  `<header class="bar">${exits()}<p><b>${v.round + 1}/${ROUNDS}</b> ${role}</p><time data-clock hidden></time></header>`;
 
 const SURPRISE = {
   epic: { name: '갑자기 대작이에요!', note: '선도 많고 배경도 있어요. 똑같이 그리기는 어려우니 큰 것부터 골라서 설명해 보세요.' },
@@ -453,6 +531,7 @@ function mountDrawer(v: GameView): void {
         const before = drawing!.taps;
         if (!send({ t: 'tap', round, word: b.dataset.word! })) return toast('연결이 끊겨 기록하지 못했어요');
         closeSheet();
+        play('buzz');
         // 5초 안에 같은 낱말을 또 누르면 서버가 1회로 친다. 그때 취소하면 앞의 기록이 지워지므로 확인하고 보여 준다.
         window.setTimeout(() => {
           if (view?.phase !== 'draw' || !view.drawing) return;
@@ -503,8 +582,10 @@ function patchStatus(v: GameView): void {
 /** 남은 시간은 서버가 준 값에서 직접 세어 내려간다. */
 function tickClock(): void {
   const el = $('[data-clock]');
-  if (!el || !view) return;
+  if (!el || !view) return ticking(false);
   const { clock } = view;
+  // 시계 소리는 설명하는 사람의 폰에서만 난다. 여러 대가 어긋나게 째깍거리지 않는다.
+  ticking(!!clock?.running && clock.stage === 'last' && !!view.describing);
   el.hidden = !clock;
   if (!clock) return;
   const seconds = Math.ceil(Math.max(0, clock.remainingMs - (clock.running ? Date.now() - viewAt : 0)) / 1000);
@@ -519,6 +600,7 @@ function tickClock(): void {
   if (clock.stage === 'last' && closing !== view.round + 1) {
     closing = view.round + 1;
     toast('시간이 다 됐어요. 마무리 20초를 드려요');
+    play('bell');
   }
   if (clock.stage === 'main') closing = 0;
 }
@@ -674,7 +756,7 @@ function mountGallery(v: GameView, rounds: ResultView[]): void {
   app.className = 'gallery';
   app.innerHTML = `
     <main>
-      <header><button type="button" class="quiet" data-exit>나가기</button></header>
+      <header>${exits()}</header>
       <h1>${finale(average, v.players.length)}</h1>
       <p class="score">평균 <strong>${average}</strong>점${v.players.length > 2 ? '<small class="hint">라운드마다 가장 닮은 그림을 걸었어요</small>' : ''}</p>
       <ol class="wall">${rounds

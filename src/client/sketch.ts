@@ -5,6 +5,7 @@ import { icon } from './icons';
 import type { Pad, Send } from './pad';
 import { drawStroke, paint } from './pens';
 import { guides } from './render';
+import { lift, scribble } from './sound';
 
 /** 한 메시지에 담는 점의 수 */
 const CHUNK = 3_000;
@@ -109,6 +110,7 @@ export class Sketch implements Pad {
     // 애플펜슬보다 손바닥이 먼저 닿았으면, 손바닥이 그은 것을 지우고 펜으로 그린다.
     if (e.pointerType === 'pen' && this.live?.touch) {
       this.live = null;
+      lift();
       paint(this.canvas, this.strokes);
     }
     // 두 번째 손가락이나 손바닥은 무시한다.
@@ -127,6 +129,7 @@ export class Sketch implements Pad {
 
   private move(e: PointerEvent): void {
     if (this.live?.id !== e.pointerId) return;
+    scribble(Math.hypot(e.movementX, e.movementY), this.live.stroke.pen === ERASER);
     const events = e.getCoalescedEvents?.() ?? [];
     for (const each of events.length ? events : [e]) {
       const { points } = this.live.stroke;
@@ -155,6 +158,7 @@ export class Sketch implements Pad {
   }
 
   private finish(): void {
+    lift();
     const { stroke } = this.live!;
     this.live = null;
     this.strokes.push(stroke);
