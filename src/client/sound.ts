@@ -1,6 +1,6 @@
 import { ALL, type Name } from './sounds';
 
-/** 소리. 녹음은 모두 위키미디어 공용의 것이고, 출처는 README에 적어 둔다. */
+/** 소리. 출처는 README의 '소리'에 적어 둔다. */
 
 interface Choice {
   effects: boolean;
@@ -82,7 +82,7 @@ export function play(name: Name, { rate = 1, volume = 1, late = 0 } = {}): void 
   });
 }
 
-/** 장난감 피아노의 도를 기준으로 n반음 높은 음 */
+/** 오르골의 도를 기준으로 n반음 높은 음 */
 export const note = (semitones: number, late = 0, volume = 1): void => play('piano', { rate: 2 ** (semitones / 12), late, volume });
 export const tune3 = (steps: number[], gap = 110): void => steps.forEach((s, i) => note(s, i * gap));
 
@@ -102,7 +102,7 @@ export function scribble(speed: number, rubber: boolean): void {
     });
   }
   const { currentTime } = ctx;
-  rubbing?.gain.gain.setTargetAtTime(Math.min(0.5, 0.1 + speed * 0.012), currentTime, 0.02);
+  rubbing?.gain.gain.setTargetAtTime(Math.min(0.9, 0.2 + speed * 0.025), currentTime, 0.02);
   clearTimeout(rest);
   rest = window.setTimeout(() => rubbing?.gain.gain.setTargetAtTime(0, ctx!.currentTime, 0.03), 70);
 }
